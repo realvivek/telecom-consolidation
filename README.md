@@ -85,12 +85,18 @@ and a name always has a leader down to a lit roof. The leader runs from the foot
 of the box to the roof at whatever angle joins the two, ends in a dot on the roof
 itself, and is never longer than a bounded distance — past that the label is not
 drawn at all, because a line that crosses the picture has stopped joining two
-things. Placement searches a ring of eight directions at four distances,
-nearest first — above the roof for preference, then beside it, then below, and
-nothing further out. It keeps clear of the lit buildings when it can, of the
-other labels always, and of every other leader: a line crossing another line, or
-running in one side of a box and out the other, makes the reader guess which
-name belongs to which roof, which is the one thing a leader exists to prevent. On a phone the plate carries the company name alone — the money is in the
+things. Placement is a solver rather than a rule ([`js/labels.js`](js/labels.js)). Each
+label may sit in one of thirty-two places around its anchor — eight directions
+at four distances, above preferred to beside and beside to below — and the
+solver scores the whole arrangement, not each label in turn: box overlaps,
+boxes on the interface or off the frame, boxes over lit buildings, leaders
+crossing leaders, leaders through boxes, and distance travelled. It seeds
+greedily and then moves one label at a time to whichever place lowers the total
+until nothing moves. That last part is the point. Greedy placement leaves
+arrangements that are individually reasonable and collectively wrong — the
+fourth label has nowhere to go that does not cross the second, and the fix is
+for the second one to move, which no amount of refining the fourth one's
+preferences will ever discover. On a phone the plate carries the company name alone — the money is in the
 card and the ledger, where it can be read rather than glanced at, and a name-only
 chip is a third of the width, which is the difference between four names fitting
 and one of them travelling half a frame to find room. A deal that was blocked is
@@ -188,6 +194,7 @@ js/bubbles.js   the bubble map on a clock (lazy-loaded)
 js/lineage.js   the SVG lineage chart
 js/charts.js    the independent-company curve and the survivor bars
 js/table.js     the deal ledger
+js/labels.js    the label layout solver used by story.js
 js/story.js     the 3D city (lazy-loaded)
 js/main.js      wiring, controls, tooltips
 ```

@@ -23,6 +23,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 
+import { solveLabels } from './labels.js';
 import {
   CHAPTERS, DEALS, START_YEAR, END_YEAR,
   byId, finalName, nameAt, FAMILIES, money, yr,
@@ -36,7 +37,7 @@ const PLINTH_H = 1.2;
 const TOWER_W = 3.0;
 const ASSET_W = 2.25;        // partial asset buys are set back from the façade
 
-const GRID_COLS = 3;
+const GRID_COLS = 4;
 // Block pitch: building + pavement + street. Generous, because the labels need
 // somewhere to stand as much as the buildings do — shoulder to shoulder, a
 // nameplate could not sit over its own roof without landing on its neighbour's.
@@ -468,7 +469,7 @@ const RESOLVE_SHADER = {
   uniforms: {
     tColor: { value: null },
     tDepth: { value: null },
-    uExposure: { value: 1.5 },
+    uExposure: { value: 1.72 },
     uProjInv: { value: new THREE.Matrix4() },
     uResolution: { value: new THREE.Vector2() },
     uProjScale: { value: 1 },
@@ -660,7 +661,7 @@ export function createStory(root) {
 
   // Sky glow above, almost nothing bouncing off the ground: at night the ambient
   // term has to stay low or every window stops reading as lit.
-  scene.add(new THREE.HemisphereLight(0x4a648c, 0x14202c, 1.05));
+  scene.add(new THREE.HemisphereLight(0x4a648c, 0x14202c, 1.25));
   const sun = new THREE.DirectionalLight(0xb6cdf0, 1.35);
   sun.position.copy(SUN_DIR).multiplyScalar(260);
   sun.castShadow = true;
@@ -1341,7 +1342,7 @@ export function createStory(root) {
    *  with the windows, toward the same cool tone the surrounding fabric is
    *  painted in, so an unlit building recedes into the fabric instead of
    *  competing with the story from the front row. */
-  const LIT_ON = 2.4;
+  const LIT_ON = 3.2;
   const LIT_OFF = 0.04;
   const NIGHT_TONE = new THREE.Color(0x2b3441);
 
@@ -2048,59 +2049,30 @@ export function createStory(root) {
   const projected = new THREE.Vector3();
   const worldPos = new THREE.Vector3();
   const probe = new THREE.Vector3();
-  // How far a tower label may be raised to clear a neighbour, in order of
-  /*  Where a label is allowed to stand, relative to the roof it names: a ring of
-   *  eight directions at four distances, nearest first. Above is still the
-   *  preference — that leader is shortest and reads most naturally — then
-   *  beside, then below. Searching only upwards ignored three quarters of the
-   *  frame and dropped names for want of room that was there the whole time. */
-  const SLOTS = [];
-  for (let r = 1; r <= 4; r++) {
-    for (const [ux, uy] of [[0, -1], [-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1], [0, 1]]) {
-      SLOTS.push({ ux, uy, r, cost: r + (uy > 0 ? 0.7 : uy === 0 ? 0.35 : 0) + Math.abs(ux) * 0.12 });
-    }
-  }
-  SLOTS.sort((a, b) => a.cost - b.cost);
-
-  /** Do two segments cross? A leader running through another leader — or through
-   *  another label's box — makes the reader guess which name belongs to which
-   *  roof, which is the one thing a leader exists to prevent. */
-  function crosses(a, b) {
-    const side = (px, py, qx, qy, rx, ry) => Math.sign((qx - px) * (ry - py) - (qy - py) * (rx - px));
-    return side(a.x1, a.y1, a.x2, a.y2, b.x1, b.y1) !== side(a.x1, a.y1, a.x2, a.y2, b.x2, b.y2)
-      && side(b.x1, b.y1, b.x2, b.y2, a.x1, a.y1) !== side(b.x1, b.y1, b.x2, b.y2, a.x2, a.y2);
-  }
-
-  /** Does a leader pass through a box? Its four edges, tested as segments. */
-  function throughBox(line, b) {
-    const x0 = b.sx - b.hw; const x1 = b.sx + b.hw;
-    const y0 = b.sy - b.hh; const y1 = b.sy + b.hh;
-    return crosses(line, { x1: x0, y1: y0, x2: x1, y2: y0 })
-      || crosses(line, { x1: x1, y1: y0, x2: x1, y2: y1 })
-      || crosses(line, { x1: x1, y1: y1, x2: x0, y2: y1 })
-      || crosses(line, { x1: x0, y1: y1, x2: x0, y2: y0 });
-  }
-  const leaders = [];
-
-  // One candidate list and one occupied list for every kind of label.
-  const floorCandidates = [];
-  const placed = [];
+  // Everything the label layout needs is in labels.js; this file gathers the
+  // anchors and draws the answer.
   // Cast buildings whose nameplate could not be placed at all. They lose their
   // lights too, so "lit" and "named" never disagree — see `litTowers`.
   const unplaceable = new Set();
-  const namedNow = new Set();
-  const unnamedNow = new Set();
 
   /** The narration panel, the deal feed, the deal card and the transport bar own
    *  their corners; a label that would land on one is dropped rather than
    *  printed over it. The panels are measured rather than guessed at — the deal
    *  card in particular moves and resizes with its contents, and hard-coded
    *  rectangles are exactly how labels ended up printed across it. */
-  const chromeEls = ['#story-top', '.story-top', '#story-panel', '#story-feed', '#story-card', '.story-bar']
+  const panelEl = root.querySelector('#story-panel');
+  /** The tallest band the narration card can occupy, measured from the bottom
+   *  of the stage — the same reservation the camera fit makes. */
+  const panelBand = () => (stageW < 860
+    ? Math.round(Math.min(stageH * 0.62, stageH * 0.36 + 132))
+    : Math.round(Math.min(stageH * 0.70, 620) + 108));
+  const chromeEls = ['#story-top', '.story-top', '#story-panel', '#story-card', '.story-bar']
     .map((sel) => root.querySelector(sel))
     .filter((el, i, all) => el && all.indexOf(el) === i);
   let chromeRects = [];
   let chromeAt = -1e9;
+  let chromeStamp = 0;
+  let chromeSig = '';
 
   function measureChrome(now) {
     if (now - chromeAt < 220) return;
@@ -2111,11 +2083,22 @@ export function createStory(root) {
       if (el.hidden) continue;
       const r = el.getBoundingClientRect();
       if (r.width < 1 || r.height < 1) continue;
-      chromeRects.push({
+      const rect = {
         x0: r.left - base.left - 8, y0: r.top - base.top - 8,
         x1: r.right - base.left + 8, y1: r.bottom - base.top + 8,
-      });
+      };
+      /*  The narration card is reserved at its full extent, not measured at its
+       *  current one. It is the one piece of interface that changes size — the
+       *  chapters are different lengths — and if the labels are solved against
+       *  its actual box then every chapter with shorter prose gets a different
+       *  answer, which is the layout moving again by another route. The card is
+       *  free to be as short as its text; the labels stay out of the space it
+       *  is allowed to occupy. */
+      if (el === panelEl) rect.y0 = Math.min(rect.y0, stageH - panelBand());
+      chromeRects.push(rect);
     }
+    const sig = chromeRects.map((r) => `${r.x0|0},${r.y0|0},${r.x1|0},${r.y1|0}`).join(';');
+    if (sig !== chromeSig) { chromeSig = sig; chromeStamp++; }
     applyViewOffset();
   }
 
@@ -2140,6 +2123,8 @@ export function createStory(root) {
    *  amount of zooming out helped, because the camera was never the constraint.
    *  One forced layout on open and on resize is the whole cost. */
   let needMeasure = true;
+  let measureStamp = 0;
+  const monoSize = { lw: 0, lh: 0 };
 
   function measureLabels() {
     const pairs = [];
@@ -2147,6 +2132,9 @@ export function createStory(root) {
       if (t.labelEl) pairs.push([t, t.labelEl]);
       for (const f of t.floors) if (f.label) pairs.push([f, f.label.element]);
     }
+    // The plaque too: it is only ever on screen for two years, so it is never
+    // in the document when the layout first needs to know how big it is.
+    if (monument.userData.label) pairs.push([monoSize, monument.userData.label.element]);
     if (!pairs.length) return false;
     /*  A label that is not on screen is not in the document either — the CSS2D
      *  renderer only attaches an element while its object is visible. So the
@@ -2206,314 +2194,217 @@ export function createStory(root) {
     return store.lw ? store : { lw: w, lh: h };
   }
 
+  /* ------------------------------------------------------- label layout --
+   *
+   *  Solved once per chapter, applied every frame. Everything the solver reads
+   *  is fixed for the length of a chapter — the cast, the plate sizes, the
+   *  anchors (the roof each building will have when the chapter ends) and the
+   *  far end of each leader's travel (the roof it has when the chapter starts).
+   *  The frame loop then only draws the answer and stretches the leaders down
+   *  to the roofs as they are today. */
+  let layoutKey = '';
+  const layoutAt = new Map();      // tower -> { cx, cy }
+  const layoutOut = new Set();     // towers the frame could not hold
+
+  function projectPx(x, y, z, out) {
+    probe.set(x, y, z).project(camera);
+    out.x = (probe.x * 0.5 + 0.5) * stageW;
+    out.y = (-probe.y * 0.5 + 0.5) * stageH;
+    out.behind = probe.z > 1;
+    return out;
+  }
+  const pA = { x: 0, y: 0, behind: false };
+  const pB = { x: 0, y: 0, behind: false };
+
+  function buildLayout(ch, cast) {
+    layoutAt.clear();
+    layoutOut.clear();
+
+    // Interface the labels may not touch, and the buildings they should not.
+    const chrome = chromeRects.map((r) => ({ x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 }));
+    const buildings = [];
+    const items = [];
+    const e = TOWER_W * 0.62;
+
+    for (const t of cast) {
+      // Its footprint at the chapter's end height, reserved from the first
+      // frame whether the company has been founded yet or not.
+      const top = 0.16 + t.heightAt(ch.yearTo);
+      let x0 = Infinity; let x1 = -Infinity; let y0 = Infinity; let y1 = -Infinity;
+      let ok = true;
+      for (const dx of [-e, e]) {
+        for (const dz of [-e, e]) {
+          for (const y of [0.1, top]) {
+            projectPx(t.x + dx, y, t.z + dz, pA);
+            if (pA.behind) { ok = false; break; }
+            x0 = Math.min(x0, pA.x); x1 = Math.max(x1, pA.x);
+            y0 = Math.min(y0, pA.y); y1 = Math.max(y1, pA.y);
+          }
+        }
+      }
+      if (ok && Number.isFinite(x0)) buildings.push({ owner: t, x0, y0, x1, y1 });
+
+      projectPx(t.x, 0.16 + t.heightAt(ch.yearTo) + 1.4, t.z, pA);
+      if (pA.behind) { layoutOut.add(t); continue; }
+      projectPx(t.x, 0.16 + t.heightAt(ch.yearFrom) + 0.25, t.z, pB);
+      const size = plateSize(t, ch);
+      items.push({
+        id: t,
+        ax: pA.x,
+        ay: pA.y,
+        tipX: pB.behind ? undefined : pB.x,
+        tipY: pB.behind ? undefined : pB.y,
+        hw: size.lw / 2 + 7,
+        hh: size.lh / 2 + 9,
+        // Whose name survives when the frame cannot hold them all: the company
+        // whose bid was blocked in this chapter, then the biggest spenders.
+        weight: (ch.ghostOwners.has(t) ? 1e12 : 0) + (t.total || 0),
+        reach: 130 + stageW * 0.16,
+      });
+    }
+
+    // The Bell System's plaque is part of the same problem for the two years it
+    // is up, so it goes through the same solver rather than reserving a hole.
+    const mono = monument.userData.label;
+    if (mono.visible && monoSize.lw) {
+      projectPx(0, mono.position.y, MONUMENT_Z, pA);
+      if (!pA.behind) {
+        projectPx(0, 1.7, MONUMENT_Z, pB);
+        items.push({
+          id: mono,
+          ax: pA.x, ay: pA.y,
+          tipX: pB.behind ? undefined : pB.x,
+          tipY: pB.behind ? undefined : pB.y,
+          hw: monoSize.lw / 2 + 8,
+          hh: monoSize.lh / 2 + 9,
+          weight: 1e13,
+          reach: 130 + stageW * 0.16,
+        });
+      }
+    }
+
+    const { boxes, dropped } = solveLabels(items, { width: stageW, height: stageH, chrome, buildings });
+    for (const [id, box] of boxes) layoutAt.set(id, box);
+    for (const id of dropped) layoutOut.add(id);
+  }
+
+  /** The plate size this chapter reserves: with room for a blocked-bid line only
+   *  in the chapters where this company has one. */
+  function plateSize(t, ch) {
+    const ghosty = ch.ghostCaption.has(t);
+    if (!t.lwPlain) return sizeOf(t, t.labelEl, 150, 42);
+    return { lw: ghosty ? t.lwGhost : t.lwPlain, lh: ghosty ? t.lhGhost : t.lhPlain };
+  }
+
   function placeLabels(now = performance.now()) {
     measureChrome(now);
     const ch = chapters[state.chapter];
-    // Only the chapter's own companies are named. Naming all sixty-six in the
-    // prologue put "$125B · 7 deals" over a one-storey plinth in 1983, decades
-    // before any of it happened — a caption for a building that is not yet the
-    // story. The Bell System's own caption carries that moment.
-    // The same cast that is lit, so the two can never disagree.
-    const show = new Set(castTowers());
-    if (state.hovered) show.add(state.hovered);
-    namedNow.clear();
-    unnamedNow.clear();
+    const cast = [...castTowers()];
+    if (state.hovered && !cast.includes(state.hovered)) cast.push(state.hovered);
 
-    // Storey names, for the building you have walked up to. Tall storeys — the
-    // deals that actually shaped the company — keep their label when short ones
-    // would collide with them; the rest stay in the card and the ledger.
-    floorCandidates.length = 0;
+    // Each plate's text, fixed for the chapter: the company, and the bid the
+    // chapter is about if it made one.
+    for (const t of cast) {
+      const caption = ch.ghostCaption.get(t) || '';
+      if (caption !== t.captionNow) {
+        t.captionNow = caption;
+        t.labelEl.innerHTML = t.plate + (caption ? `<s>${caption}</s>` : '');
+        t.labelEl.classList.toggle('has-ghost', !!caption);
+        needMeasure = true;
+      }
+      const focus = t === state.hovered || t === state.selected;
+      t.labelEl.classList.toggle('is-focus', focus);
+      t.label.position.set(0, 0.16 + t.heightAt(ch.yearTo) + 1.4, 0);
+    }
+
+    /*  Settle the sizes before solving, not after. The plate text changes when
+     *  the chapter does, and re-measuring was deferred to the end of the frame
+     *  — so the chapter's first layout was solved against the previous
+     *  chapter's plate sizes and the next frame re-solved it against the right
+     *  ones. Two answers, a frame apart, which is a chapter that starts by
+     *  rearranging itself. */
+    if (needMeasure && measureLabels()) { needMeasure = false; measureStamp++; }
+
+    // Re-solve only when the answer could have changed.
+    const key = `${state.chapter}|${stageW}x${stageH}|${measureStamp}|`
+      + `${state.selected ? state.selected.id : ''}|${state.hovered ? state.hovered.id : ''}|${chromeStamp}`;
+    if (key !== layoutKey) {
+      layoutKey = key;
+      root.dataset.layout = key;   // what the layout was solved for
+      buildLayout(ch, cast);
+    }
+
+    // Draw the answer. Only the leaders move, and only because the buildings do.
+    for (const t of towers) {
+      const box = cast.includes(t) ? layoutAt.get(t) : null;
+      if (!box || !t.group.visible) { t.label.visible = false; continue; }
+      t.group.getWorldPosition(worldPos);
+      worldPos.y = t.label.position.y;
+      projected.copy(worldPos).project(camera);
+      const ax = (projected.x * 0.5 + 0.5) * stageW;
+      const ay = (-projected.y * 0.5 + 0.5) * stageH;
+      t.labelEl.style.setProperty('--shift', `${Math.round(box.cx - ax)}px`);
+      t.labelEl.style.setProperty('--lift', `${Math.round(ay - box.cy)}px`);
+      projectPx(t.x, 0.16 + t.heightAt(state.year) + 0.25, t.z, pA);
+      const dx = pA.x - box.cx;
+      const dy = Math.max(8, pA.y - box.cy - plateSize(t, ch).lh / 2);
+      t.labelEl.style.setProperty('--stem-dx', `${Math.round(dx)}px`);
+      t.labelEl.style.setProperty('--stem-dy', `${Math.round(dy)}px`);
+      t.labelEl.style.setProperty('--stem-len', `${Math.round(Math.hypot(dx, dy))}px`);
+      t.labelEl.style.setProperty('--stem-ang', `${(Math.atan2(dy, dx) * 180 / Math.PI).toFixed(1)}deg`);
+      t.label.visible = true;
+    }
+
+    const mono = monument.userData.label;
+    if (mono.visible) {
+      const box = layoutAt.get(mono);
+      if (box) {
+        monument.getWorldPosition(worldPos);
+        worldPos.y += mono.position.y;
+        projected.copy(worldPos).project(camera);
+        const ax = (projected.x * 0.5 + 0.5) * stageW;
+        const ay = (-projected.y * 0.5 + 0.5) * stageH;
+        mono.element.style.setProperty('--shift', `${Math.round(box.cx - ax)}px`);
+        mono.element.style.setProperty('--lift', `${Math.round(ay - box.cy)}px`);
+        projectPx(0, 1.7, MONUMENT_Z, pA);
+        const dx = pA.x - box.cx;
+        const dy = Math.max(8, pA.y - box.cy - monoSize.lh / 2);
+        mono.element.style.setProperty('--stem-dx', `${Math.round(dx)}px`);
+        mono.element.style.setProperty('--stem-dy', `${Math.round(dy)}px`);
+        mono.element.style.setProperty('--stem-len', `${Math.round(Math.hypot(dx, dy))}px`);
+        mono.element.style.setProperty('--stem-ang', `${(Math.atan2(dy, dx) * 180 / Math.PI).toFixed(1)}deg`);
+      }
+    }
+
+    // Lit and named stay the same set: a building the frame could not name goes
+    // dark with the rest.
+    for (const t of cast) {
+      if (layoutOut.has(t)) unplaceable.add(t); else unplaceable.delete(t);
+    }
+
+    // Storey names, for the building you have walked up to. These come and go
+    // with a click rather than with the clock, so they are placed as they are
+    // asked for, against everything already on the screen.
+    const taken = [...layoutAt.values()].map((b) => b);
     for (const t of towers) {
       const on = t === state.selected && t.group.visible;
       for (const f of t.floors) {
         if (!on || !f.mesh.visible || f.mesh.scale.y < f.h * 0.9) { f.label.visible = false; continue; }
         worldPos.set(t.x + f.label.position.x, f.label.position.y, t.z + f.label.position.z);
         projected.copy(worldPos).project(camera);
-        if (projected.z > 1 || Math.abs(projected.x) > 1.1 || Math.abs(projected.y) > 1.1) {
-          f.label.visible = false;
-          continue;
-        }
+        if (projected.z > 1) { f.label.visible = false; continue; }
         const size = sizeOf(f, f.label.element, 150, 36);
-        floorCandidates.push({
-          label: f.label,
-          el: f.label.element,
-          rank: 3,
-          key: -f.h,          // the deals that shaped the company go first
-          lift: false,        // the leader line is horizontal, so it cannot move
-          // The box hangs to the right of the anchor — see .floor-label.
-          sx: (projected.x * 0.5 + 0.5) * stageW + size.lw / 2 + 4,
-          sy: (-projected.y * 0.5 + 0.5) * stageH,
-          hw: size.lw / 2 + 5,
-          hh: size.lh / 2 + 5,
-        });
-      }
-
-    }
-
-    /*  Tower nameplates, pinned to where the roof will be at the end of this
-     *  chapter.
-     *
-     *  Anchoring to the roof the building has *today* meant every plate crept up
-     *  the screen for as long as the story ran, and a plate creeping past its
-     *  neighbour gets bumped sideways and comes back. Anchoring to the roof it
-     *  will have in 2026 was the other extreme: perfectly still, and in 1993 a
-     *  plate floating two hundred pixels above a two-storey building.
-     *
-     *  The chapter is the right unit. Every input to the layout is drawn from
-     *  the chapter — the cast, the plate sizes, and now the heights — so within
-     *  a chapter the layout is not merely stable, it is the same arithmetic
-     *  every frame and cannot move. The leader carries the change instead: it
-     *  starts as long as the building has left to grow and shortens to nothing
-     *  as the storeys arrive. */
-    for (const t of towers) {
-      if (!show.has(t)) { t.label.visible = false; continue; }
-      // A company founded halfway through a chapter used to arrive as an extra
-      // box that had to be fitted in, and fitting it in pushed somebody else
-      // off the screen. Its slot is reserved from the start of the chapter and
-      // simply stands empty until the company exists.
-      const unborn = !t.group.visible;
-      /*  A failed bid is a line inside the plate, not a plate of its own. In a
-       *  chapter where this company has one, the line is in the box for the
-       *  whole chapter and merely invisible until the bid goes up — otherwise
-       *  the box changes height halfway through and the plate, which is centred
-       *  on its anchor, moves. The layout has to be the same in every frame of a
-       *  chapter, and that includes the size of what it is laying out. */
-      const caption = ch.ghostCaption.get(t) || '';
-      if (caption !== t.captionNow) {
-        t.captionNow = caption;
-        t.labelEl.innerHTML = t.plate + (caption ? `<s>${caption}</s>` : '');
-        t.labelEl.classList.toggle('has-ghost', !!caption);
-        needMeasure = true;   // the box just changed size
-      }
-      t.label.position.set(0, 0.16 + t.heightAt(ch.yearTo) + 1.4, 0);
-      t.group.getWorldPosition(worldPos);
-      worldPos.y = t.label.position.y;
-      projected.copy(worldPos).project(camera);
-      if (projected.z > 1 || Math.abs(projected.x) > 1.1 || Math.abs(projected.y) > 1.1) {
-        t.label.visible = false;
-        unnamedNow.add(t);
-        continue;
-      }
-      /*  Where the building has actually reached, so the leader can run down to
-       *  it — both coordinates, not just the height. The dot used to take its x
-       *  from the anchor and its y from the roof, and a point directly above a
-       *  tower does not project to the same x as the tower's roof unless the
-       *  camera happens to be aligned with it. So the leader landed beside the
-       *  building rather than on it, by more the shorter the building was. */
-      worldPos.y = 0.16 + t.heightAt(state.year) + 0.25;
-      probe.copy(worldPos).project(camera);
-      const roofX = (probe.x * 0.5 + 0.5) * stageW;
-      const roofY = (-probe.y * 0.5 + 0.5) * stageH;
-      // The size this chapter reserves: with room for a blocked-bid line only
-      // in the chapters where this company has one.
-      const ghosty = ch.ghostOwners.has(t);
-      const size = t.lwPlain
-        ? { lw: ghosty ? t.lwGhost : t.lwPlain, lh: ghosty ? t.lhGhost : t.lhPlain }
-        : sizeOf(t, t.labelEl, 150, 42);
-      const focus = t === state.hovered || t === state.selected;
-      t.labelEl.classList.toggle('is-focus', focus);
-      floorCandidates.push({
-        label: t.label,
-        el: t.labelEl,
-        tower: t,
-        roofX,
-        roofY,
-        boxH: size.lh,
-        hidden: unborn,
-        rank: focus ? 0 : 2,
-        // When there is not room for every nameplate, the companies the story is
-        // about keep theirs: the ones whose bid was blocked in this chapter
-        // first, then the biggest spenders. Ordering by distance gave the front
-        // row to whoever happened to stand nearest the camera, so Verizon lost
-        // its name on a phone to a company that never bought anyone. The order
-        // is drawn from the chapter, not from the year, so it holds still while
-        // the chapter runs.
-        key: (ch.ghostOwners.has(t) ? -1e12 : 0) - (t.total || 0),
-        lift: true,
-        sx: (projected.x * 0.5 + 0.5) * stageW,
-        sy: (-projected.y * 0.5 + 0.5) * stageH,
-        hw: size.lw / 2 + 7,
-        hh: size.lh / 2 + 9,   // room for the stem under the box
-      });
-    }
-
-    // One pass, one occupied list. Nameplates, storey names and blocked deals
-    // were each decluttered against their own kind, so a blocked deal could
-    // print straight across a nameplate — which is exactly what it did.
-    placed.length = 0;
-    leaders.length = 0;
-
-    // The Bell System's caption is the widest box in the scene and it is the
-    // only thing the first two years have to look at, so it is placed first —
-    // through the same search as everything else, with a stem down to the slab.
-    // Reserving its box where it happened to project meant the box landed on
-    // top of the monument and hid it.
-    const mono = monument.userData.label;
-    if (mono.visible && mono.element.offsetWidth) {
-      monument.getWorldPosition(worldPos);
-      worldPos.y += mono.position.y;
-      projected.copy(worldPos).project(camera);
-      worldPos.y = 1.7;
-      probe.copy(worldPos).project(camera);
-      if (projected.z <= 1) {
-        floorCandidates.push({
-          label: mono,
-          el: mono.element,
-          roofY: (-probe.y * 0.5 + 0.5) * stageH,
-          boxH: mono.element.offsetHeight,
-          rank: -1,
-          key: 0,
-          lift: true,
-          sx: (projected.x * 0.5 + 0.5) * stageW,
-          sy: (-projected.y * 0.5 + 0.5) * stageH,
-          hw: mono.element.offsetWidth / 2 + 8,
-          hh: mono.element.offsetHeight / 2 + 9,
-        });
+        const cx = (projected.x * 0.5 + 0.5) * stageW + size.lw / 2 + 4;
+        const cy = (-projected.y * 0.5 + 0.5) * stageH;
+        const hw = size.lw / 2 + 5;
+        const hh = size.lh / 2 + 5;
+        const clear = cx - hw > 4 && cx + hw < stageW - 4 && cy - hh > 4 && cy + hh < stageH - 4
+          && !inChrome(cx, cy, hw, hh)
+          && !taken.some((b) => Math.abs(b.cx - cx) < hw + 90 && Math.abs(b.cy - cy) < hh + 30);
+        f.label.visible = clear;
+        if (clear) taken.push({ cx, cy });
       }
     }
-
-    /*  The buildings themselves are obstacles.
-     *
-     *  The declutter pass had only ever known about other labels and about the
-     *  interface, so a nameplate was free to sit squarely across the tower next
-     *  to it — which is how a chapter about six companies ended up with three of
-     *  them behind captions. Only the lit ones count: the dark fabric is a
-     *  backdrop and a label may cross it freely, but nothing the chapter is
-     *  about should have a box printed over it. */
-    for (const t of show) {
-      // Every cast building, whether or not it has been founded yet, at the
-      // height it will have when the chapter ends. A company arriving mid-
-      // chapter used to add an obstacle nobody had planned around, and the
-      // packing came out different from that frame on.
-      const top = 0.16 + t.heightAt(ch.yearTo);
-      const e = TOWER_W * 0.62;
-      let x0 = Infinity; let x1 = -Infinity; let y0 = Infinity; let y1 = -Infinity;
-      for (const dx of [-e, e]) {
-        for (const dz of [-e, e]) {
-          for (const y of [0.1, top]) {
-            probe.set(t.x + dx, y, t.z + dz).project(camera);
-            if (probe.z > 1) { x0 = Infinity; break; }
-            const sx = (probe.x * 0.5 + 0.5) * stageW;
-            const sy = (-probe.y * 0.5 + 0.5) * stageH;
-            x0 = Math.min(x0, sx); x1 = Math.max(x1, sx);
-            y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
-          }
-        }
-      }
-      // Tagged with its tower, because a building must not block its own name —
-      // a tall tower's box reaches from the pavement to the roof, and the one
-      // place its label belongs is directly above that. AT&T, the tallest
-      // building in the city, was censoring itself out of three chapters.
-      if (Number.isFinite(x0)) {
-        placed.push({ tower: t, soft: true, sx: (x0 + x1) / 2, sy: (y0 + y1) / 2, hw: (x1 - x0) / 2, hh: (y1 - y0) / 2 });
-      }
-    }
-
-    /*  Solve on a coarse grid. Every input to the layout is now chapter-constant
-     *  in principle, but the camera converges on its goal asymptotically and the
-     *  projected anchors wander a pixel or two while it does — and a pixel is
-     *  enough to flip a slot that only just fitted, which cascades into a
-     *  different answer for the whole chapter. Rounding the anchors to four
-     *  pixels makes the solve deaf to that. The leader is still drawn from the
-     *  exact roof, so nothing is lost but the jitter. */
-    for (const c of floorCandidates) {
-      c.ax = c.sx; c.ay = c.sy;                 // exact, for the leader
-      c.sx = Math.round(c.sx / 4) * 4;
-      c.sy = Math.round(c.sy / 4) * 4;
-    }
-    floorCandidates.sort((a, b) => a.rank - b.rank || a.key - b.key);
-    for (const c of floorCandidates) {
-      /*  A label goes next to the thing it names, or it does not go at all.
-       *
-       *  The old search asked for the nearest free point on a row and took it,
-       *  however far away that turned out to be. On a narrow screen the nearest
-       *  free point is routinely most of a frame away, so AT&T's name ended up
-       *  on the right of the shot joined by a long diagonal to a building on the
-       *  left, crossing two other leaders on the way. Every one of those layouts
-       *  passed a no-overlap test. None of them was readable.
-       *
-       *  So the search is over a short list of places a label is allowed to be:
-       *  directly above its roof, then stacked a box higher, then half a box to
-       *  either side — nearest first, and nothing beyond. If none of them is
-       *  free the label is not placed, and its building's lights go out with it.
-       *  Four clear names beat six that have to be puzzled out. */
-      /*  Two passes. The first keeps the box off the lit buildings as well as off
-       *  the other labels; the second drops that and asks only that no two
-       *  labels overlap. Standing clear of the buildings is worth a lot, but it
-       *  is not worth what a hard rule was costing: on a narrow screen the
-       *  tallest building in the city is also the one with the most obstacles
-       *  around it, so AT&T kept losing its name to a rule meant to protect it.
-       *  Overlapping the side of a tower is a blemish. Having no name is a
-       *  missing fact. */
-      let best = null;
-      // However crowded it gets, a box has a distance from its own anchor past
-      // which the leader stops joining two things and starts crossing a picture.
-      // Beyond it the label is not drawn at all and its building goes dark —
-      // which at least says something true, where a line trailing off across
-      // the city does not. Measured anchor to box, not box to roof: the gap a
-      // building has left to grow is honest length, not stray length.
-      const leaderMax = 120 + stageW * 0.14;
-      // Three passes, each giving up one thing: first clear of the buildings, the
-      // other labels and every other leader; then allowing a building to be
-      // crossed; then allowing a leader to be crossed. A blemish beats a missing
-      // name and a crossing beats a missing name, but neither is free.
-      for (const relax of [0, 1, 2]) {
-        for (const slot of (c.lift ? SLOTS : [{ ux: 0, uy: 0, r: 0 }])) {
-          const sx = c.sx + slot.ux * (c.hw + 12) * slot.r;
-          const sy = c.sy + slot.uy * (c.hh + 12) * slot.r;
-          if (c.lift && Math.hypot(c.sx - sx, c.sy - sy) > leaderMax) continue;
-          if (sx - c.hw < 4 || sx + c.hw > stageW - 4) continue;
-          if (sy - c.hh < 4 || sy + c.hh > stageH - 4) continue;
-          if (inChrome(sx, sy, c.hw, c.hh)) continue;
-          if (placed.some((p) => p.tower !== c.tower && (relax < 1 || !p.soft)
-            && Math.abs(p.sx - sx) < p.hw + c.hw
-            && Math.abs(p.sy - sy) < p.hh + c.hh)) continue;
-          // The anchor, not the roof as it stands this year. The drawn leader
-          // still runs to the roof, but if the layout is solved against a point
-          // that moves, the layout moves — which is how a whole chapter's
-          // labels reshuffled the moment one building finished growing.
-          const line = { x1: sx, y1: sy, x2: c.sx, y2: c.sy };
-          if (c.lift && relax < 2) {
-            // Not through another leader, and not through another label either
-            // — a line entering a box and coming out the far side is the same
-            // ambiguity drawn a different way.
-            if (leaders.some((l) => crosses(l, line))) continue;
-            if (placed.some((p) => !p.soft && throughBox(line, p))) continue;
-          }
-          best = { sx, sy, line };
-          break;
-        }
-        if (best) break;
-      }
-
-      if (best) {
-        if (c.lift) {
-          // Offsets from the exact anchor, so the box lands on the grid the
-          // layout was solved on and stays there.
-          c.el.style.setProperty('--lift', `${Math.round(c.ay - best.sy)}px`);
-          c.el.style.setProperty('--shift', `${Math.round(best.sx - c.ax)}px`);
-          // The leader, from the foot of the box to the roof as it stands this
-          // year, at whatever angle joins the two.
-          if (c.roofY !== undefined) {
-            const dx = (c.roofX ?? c.sx) - best.sx;
-            const dy = Math.max(8, c.roofY - best.sy - c.boxH / 2);
-            c.el.style.setProperty('--stem-dx', `${Math.round(dx)}px`);
-            c.el.style.setProperty('--stem-dy', `${Math.round(dy)}px`);
-            c.el.style.setProperty('--stem-len', `${Math.round(Math.hypot(dx, dy))}px`);
-            c.el.style.setProperty('--stem-ang', `${(Math.atan2(dy, dx) * 180 / Math.PI).toFixed(1)}deg`);
-          }
-        }
-        if (c.lift) leaders.push(best.line);
-        c.sx = best.sx;
-        c.sy = best.sy;
-        placed.push(c);
-      }
-      c.label.visible = !!best && !c.hidden;
-      if (c.tower) (best ? namedNow : unnamedNow).add(c.tower);
-    }
-
-    for (const t of unnamedNow) unplaceable.add(t);
-    for (const t of namedNow) unplaceable.delete(t);
   }
 
   let running = false;
@@ -2559,7 +2450,7 @@ export function createStory(root) {
     renderer.setRenderTarget(null);
     renderer.render(resolveScene, resolveCam);
     labelRenderer.render(scene, camera);
-    if (needMeasure && measureLabels()) needMeasure = false;
+    if (needMeasure && measureLabels()) { needMeasure = false; measureStamp++; }
   }
 
   function refresh() {
@@ -2664,9 +2555,14 @@ export function createStory(root) {
     const padX = box && !band
       ? Math.round(Math.max(0, Math.min(w * 0.52, box.right - base.left + 18)))
       : 0;
-    const padY = box && band
-      ? Math.round(Math.max(0, Math.min(h * 0.6, h - (box.top - base.top) + 12)))
-      : 0;
+    /*  The band the card sits in is a constant, not the card's own height.
+     *  Measuring the card meant eight chapters of different-length prose gave
+     *  eight different framings — the zoom moving as the story ran. Fixing the
+     *  card's height fixed that and left a lot of empty card. So the fit
+     *  reserves the tallest band a card can occupy and the card is free to be
+     *  as short as its text: the city never comes below that line, and a short
+     *  chapter simply leaves a gap under its own words. */
+    const padY = band ? panelBand() : 0;
     if (padX === lastPad.x && padY === lastPad.y && w === lastPad.w && h === lastPad.h) return;
     const refit = Math.abs(padY - lastPad.y) > 12 || Math.abs(padX - lastPad.x) > 12
       || w !== lastPad.w || h !== lastPad.h;

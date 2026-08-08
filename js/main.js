@@ -493,7 +493,11 @@ function buildJumpList() {
       });
 
       story.start();
-      story.setChapter(0, { play: !reduceMotion });
+      /*  Open on the prologue, held. It is the only card that says what the
+       *  city is before the city starts changing, and starting the clock on it
+       *  meant it was gone in the time it takes to look at the plaza once. Play
+       *  is the next thing the reader does. */
+      story.setChapter(0, { play: false });
       launch.disabled = false;
       launch.querySelector('.btn-sub').textContent = 'Eight chapters, in 3D';
     } else {
