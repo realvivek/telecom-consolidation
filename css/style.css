@@ -439,8 +439,15 @@ main { padding: 0 clamp(16px, 4vw, 40px) 80px; }
 
 /* ----------------------------------------------------- story mode ---- */
 /* A night scene, so the chrome is night too: one dark plane, hairline rules
-   instead of drawn boxes, a serif display face against mono labels. Borrowed
-   from the portfolio, which is the house style these projects share. */
+   instead of drawn boxes, a serif display face against mono labels.
+
+   The interface is never measured. story.js decides the chrome's sizes — the
+   top bar, the transport bar, the narration card's column or band — writes
+   them into the custom properties below, and reserves exactly the same
+   numbers when it fits the camera and lays out the nameplates. The card is
+   free to be as short as its text; it may never be taller than its band.
+   data-chrome says which shape the card takes: 'side' (a column on the left,
+   wide screens) or 'band' (a strip above the transport, phones). */
 .story {
   position: fixed; inset: 0; z-index: 90;
   background: #070a10; color: #dfe6ef;
@@ -448,7 +455,7 @@ main { padding: 0 clamp(16px, 4vw, 40px) 80px; }
   --s-ink:    #e8eef6;
   --s-ink-2:  #97a6b8;
   --s-ink-3:  #5f6f83;
-  --s-panel:  rgba(13, 18, 26, 0.86);
+  --s-panel:  rgba(13, 18, 26, 0.88);
   --s-raise:  rgba(24, 32, 44, 0.9);
   --s-line:   rgba(180, 200, 224, 0.16);
   --s-line-2: rgba(180, 200, 224, 0.08);
@@ -456,46 +463,36 @@ main { padding: 0 clamp(16px, 4vw, 40px) 80px; }
   --s-blur:   blur(20px) saturate(1.25);
   --s-serif:  Georgia, 'Iowan Old Style', 'Times New Roman', serif;
   --s-mono:   ui-monospace, 'SF Mono', 'IBM Plex Mono', Menlo, monospace;
+  --s-top-h: 48px;
+  --s-bar-h: 60px;
+  --s-card-w: 380px;
+  --s-card-max: 40vh;
 }
 .story[hidden] { display: none; }
 .story-stage { position: absolute; inset: 0; }
 .story-stage canvas { display: block; width: 100%; height: 100%; }
 .story-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 
-/* Labels are annotation, not interface: one flat plane, a hairline edge and a
-   single soft drop. Dark now, so they sit on the city instead of punching
-   holes in it. */
+/* Leader lines and their roof dots: one SVG plane under the plates. Each line
+   runs from the edge of its plate to the roof it names, at whatever angle
+   joins them, and the dot takes both coordinates from the same projected
+   point — a line and a dot that disagree about where the roof is was one of
+   the ways a label came loose from its building. */
+.story-leaders { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.story-leaders line { stroke: rgba(198, 216, 236, 0.8); stroke-width: 1; }
+.story-leaders circle { fill: rgba(198, 216, 236, 0.95); stroke: rgba(10, 14, 20, 0.7); stroke-width: 1.5; }
+
+/* Nameplates: annotation, not interface. The solver places each one once per
+   chapter; the transform story.js writes is the only geometry here. */
 .tower-label {
-  position: relative; display: block; white-space: nowrap; text-align: center;
-  /* Raised clear of a neighbour, and slid in from the edge of the frame when it
-     would otherwise fall off it. The stem grows and leans the other way so it
-     still lands on the roof it names. */
-  translate: var(--shift, 0px) calc(-1 * var(--lift, 0px));
+  position: absolute; left: 0; top: 0; display: none;
+  white-space: nowrap; text-align: center;
   background: rgba(10, 14, 20, 0.82); backdrop-filter: blur(8px);
   border: 1px solid var(--s-line);
-  border-radius: 4px; padding: 6px 11px 7px;
+  border-radius: 4px; padding: 5px 10px 6px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
 }
-/* The stem: box down to roof, always drawn, always reaching the whole way. Its
-   foot carries a dot, because a line that fades out over a city of other roofs
-   leaves you guessing which one it meant. */
-/* The leader runs from the foot of the box to the roof it names, at whatever
-   angle that takes — a plumb line only connects when the label happens to sit
-   directly over its building, and a label pushed sideways by a neighbour was
-   left trailing a vertical line into empty sky a long way from its box. */
-.tower-label::after {
-  content: ''; position: absolute; left: 50%; top: 100%;
-  width: var(--stem-len, 15px); height: 1px;
-  transform-origin: 0 50%; transform: rotate(var(--stem-ang, 90deg));
-  background: linear-gradient(90deg, rgba(180, 200, 224, 0.85), rgba(180, 200, 224, 0.55));
-}
-.tower-label::before {
-  content: ''; position: absolute;
-  left: calc(50% + var(--stem-dx, 0px)); top: calc(100% + var(--stem-dy, 15px));
-  width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px;
-  border-radius: 50%; background: rgba(198, 216, 236, 0.95);
-  box-shadow: 0 0 0 2px rgba(10, 14, 20, 0.6);
-}
+.tower-label.is-on { display: block; }
 .tower-label b {
   display: block; font-size: 12.5px; font-weight: 600; color: var(--s-ink);
   letter-spacing: -0.008em; line-height: 1.15;
@@ -505,37 +502,34 @@ main { padding: 0 clamp(16px, 4vw, 40px) 80px; }
   color: var(--s-ink-2); font-family: var(--s-mono);
   font-variant-numeric: tabular-nums; line-height: 1.15; letter-spacing: 0.02em;
 }
-/* A deal that died, printed inside the plate of the company that tried it. */
+/* A deal that died, printed inside the plate of the company that tried it —
+   never a second label competing for the same roof. It wraps rather than
+   widening the plate: a wide box is what pushes a neighbour's name off a
+   phone. */
 .tower-label s {
   display: block; text-decoration: none; margin: 5px auto 0; padding-top: 5px;
   border-top: 1px solid rgba(255, 107, 90, 0.35);
   font-family: var(--s-mono); font-size: 9.5px; letter-spacing: 0.02em;
   color: #ff9a8a; font-variant-numeric: tabular-nums;
-  /* Wraps rather than widening the plate: a wide box is what pushes a
-     neighbouring building's name off a phone. */
   white-space: normal; max-width: 17ch; line-height: 1.35;
 }
 .tower-label.has-ghost { border-color: rgba(255, 107, 90, 0.45); }
 .tower-label.is-focus { background: rgba(127, 176, 232, 0.16); border-color: rgba(127, 176, 232, 0.55); }
 .tower-label.is-focus b { color: #fff; }
 .tower-label.is-focus i { color: #bcd6f2; }
-.tower-label--monument { max-width: 24rem; white-space: normal; }
+.tower-label--monument { max-width: 21rem; white-space: normal; }
 .tower-label--monument i { white-space: normal; line-height: 1.4; margin-top: 4px; font-family: inherit; letter-spacing: 0; }
 
+/* Storey names, shown for the one building you have walked up to. */
 .floor-label {
-  position: relative; display: block; white-space: nowrap;
-  translate: calc(50% + 4px) 0;
+  position: absolute; left: 0; top: 0; display: none; white-space: nowrap;
   background: rgba(10, 14, 20, 0.85); backdrop-filter: blur(8px);
   border: 1px solid var(--s-line);
   border-left: 2px solid var(--s-accent);
   border-radius: 2px 5px 5px 2px; padding: 4px 11px 5px 9px;
   box-shadow: 0 5px 16px rgba(0, 0, 0, 0.45);
 }
-.floor-label::before {
-  content: ''; position: absolute; right: 100%; top: 50%;
-  width: 16px; height: 1px; margin-right: 2px;
-  background: linear-gradient(to left, rgba(127, 176, 232, 0.6), rgba(127, 176, 232, 0));
-}
+.floor-label.is-on { display: block; }
 .floor-label b {
   display: block; font-size: 11.5px; font-weight: 600; color: var(--s-ink);
   letter-spacing: -0.006em; line-height: 1.15;
@@ -549,13 +543,15 @@ main { padding: 0 clamp(16px, 4vw, 40px) 80px; }
 /* ---------------------------------------------------------- chrome ---- */
 .story-top {
   position: absolute; top: 0; left: 0; right: 0; z-index: 7;
+  height: var(--s-top-h);
   display: flex; align-items: center; gap: 10px;
-  padding: 16px clamp(14px, 3vw, 26px);
+  padding: 0 clamp(12px, 3vw, 26px);
 }
 .story-mark {
   font-family: var(--s-mono); font-size: 0.72rem; letter-spacing: 0.16em;
   text-transform: uppercase; color: var(--s-ink-2);
 }
+.story[data-chrome='band'] .story-mark { display: none; }
 .story-spacer { flex: 1; }
 .story-btn {
   font: inherit; font-family: var(--s-mono); font-size: 0.7rem;
@@ -566,31 +562,33 @@ main { padding: 0 clamp(16px, 4vw, 40px) 80px; }
   border-radius: 2px; padding: 5px 13px;
   transition: color 0.15s, border-color 0.15s, background 0.15s;
 }
+.story[data-chrome='band'] .story-btn { padding: 4px 9px; font-size: 0.62rem; letter-spacing: 0.06em; }
 .story-btn:hover { color: var(--s-ink); border-color: var(--s-ink-3); background: rgba(180, 200, 224, 0.06); }
 .story-btn:disabled { opacity: 0.35; cursor: default; }
 .story-btn--play { min-width: 92px; justify-content: center; color: var(--s-ink); border-color: var(--s-ink-3); }
+.story[data-chrome='band'] .story-btn--play { min-width: 72px; }
 .story-btn--close { color: var(--s-ink); }
 .story-btn kbd {
   font: inherit; font-size: 0.62rem; opacity: 0.6;
   border: 1px solid var(--s-line); border-radius: 2px; padding: 0 4px;
 }
+.story[data-chrome='band'] .story-btn kbd { display: none; }
 
 /* ------------------------------------------------------ story panel ---- */
-/* One card, deliberately large: the chapter, the year, the prose and the deals
-   closing right now, all in the same place and all changing together. */
+/* The narration card. Small on purpose: it is the caption, not the article —
+   the city is the thing worth looking at. It sizes to its own text and scrolls
+   if a chapter runs long; the band it may occupy is fixed by story.js. */
 .story-panel {
-  position: absolute; left: clamp(14px, 3vw, 30px); bottom: 96px; z-index: 3;
-  width: clamp(430px, 40vw, 680px); max-height: min(70vh, 620px);
-  overflow-y: auto; overscroll-behavior: contain;
-  scrollbar-width: thin;
-  /* Fade the cut rather than slicing an entry in half when the feed is long. */
-  -webkit-mask-image: linear-gradient(#000 calc(100% - 26px), transparent);
-  mask-image: linear-gradient(#000 calc(100% - 26px), transparent);
-  padding: 38px 42px 46px;
+  position: absolute; z-index: 3;
+  bottom: calc(var(--s-bar-h) + 12px);
+  max-height: var(--s-card-max);
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   background: var(--s-panel); backdrop-filter: var(--s-blur);
   border: 1px solid var(--s-line); border-radius: 3px;
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
+.story[data-chrome='side'] .story-panel { left: 14px; width: var(--s-card-w); padding: 18px 20px 20px; }
+.story[data-chrome='band'] .story-panel { left: 10px; right: 10px; bottom: calc(var(--s-bar-h) + 8px); padding: 12px 14px 13px; }
 /* A rule across the top that fills as the chapter plays — the clearest signal
    that this card is tied to the clock and not just sitting there. */
 .sp-rule {
@@ -604,37 +602,43 @@ main { padding: 0 clamp(16px, 4vw, 40px) 80px; }
 }
 .sp-head {
   display: flex; align-items: baseline; justify-content: space-between;
-  gap: 16px; margin-bottom: 16px;
+  gap: 16px; margin-bottom: 9px;
 }
+.story[data-chrome='band'] .sp-head { margin-bottom: 5px; }
 .sp-chapter {
-  font-family: var(--s-mono); font-size: 0.78rem; letter-spacing: 0.14em;
+  font-family: var(--s-mono); font-size: 0.66rem; letter-spacing: 0.13em;
   text-transform: uppercase; color: var(--s-ink-3);
 }
+.story[data-chrome='band'] .sp-chapter { font-size: 0.6rem; letter-spacing: 0.1em; }
 .sp-clock {
-  font-family: var(--s-mono); font-size: 1.7rem; font-weight: 500;
+  font-family: var(--s-mono); font-size: 1.2rem; font-weight: 500;
   color: var(--s-accent); font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
 }
+.story[data-chrome='band'] .sp-clock { font-size: 1.05rem; }
 .story-panel h2 {
   font-family: var(--s-serif); font-weight: 400; letter-spacing: -0.01em;
-  font-size: clamp(2.2rem, 4vw, 3.1rem); line-height: 1.06;
-  margin: 0 0 20px; color: var(--s-ink);
+  font-size: 1.35rem; line-height: 1.15;
+  margin: 0 0 8px; color: var(--s-ink);
 }
+.story[data-chrome='band'] .story-panel h2 { font-size: 1.02rem; line-height: 1.2; margin-bottom: 6px; }
 .story-body {
-  font-size: 1.16rem; line-height: 1.6; color: var(--s-ink-2); margin: 0;
+  font-size: 0.92rem; line-height: 1.55; color: var(--s-ink-2); margin: 0;
 }
-.sp-deals { margin-top: 28px; border-top: 1px solid var(--s-line-2); padding-top: 20px; }
+.story[data-chrome='band'] .story-body { font-size: 0.82rem; line-height: 1.5; }
+.sp-deals { margin-top: 14px; border-top: 1px solid var(--s-line-2); padding-top: 12px; }
+.story[data-chrome='band'] .sp-deals { display: none; }
 .sp-deals-label {
   display: block; font-family: var(--s-mono); font-size: 0.62rem;
   letter-spacing: 0.16em; text-transform: uppercase; color: var(--s-ink-3);
-  margin-bottom: 13px; font-size: 0.72rem;
+  margin-bottom: 9px;
 }
-.story-feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.story-feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .story-feed:empty::after {
   content: '—'; color: var(--s-ink-3); font-family: var(--s-mono); font-size: 0.8rem;
 }
 .story-feed li {
-  padding: 11px 15px; border-left: 2px solid var(--s-accent);
+  padding: 8px 12px; border-left: 2px solid var(--s-accent);
   background: rgba(180, 200, 224, 0.05);
   animation: feed-in 0.4s ease-out;
 }
@@ -642,15 +646,16 @@ main { padding: 0 clamp(16px, 4vw, 40px) 80px; }
 .story-feed li.is-failed { border-left-color: #ff6b5a; }
 .story-feed li.is-pending { border-left-color: var(--s-ink-3); }
 .story-feed .feed-year {
-  font-family: var(--s-mono); font-size: 0.7rem; letter-spacing: 0.1em;
+  font-family: var(--s-mono); font-size: 0.64rem; letter-spacing: 0.1em;
   text-transform: uppercase; color: var(--s-ink-3); font-variant-numeric: tabular-nums;
 }
-.story-feed .feed-title { display: block; font-size: 1.02rem; color: var(--s-ink); margin-top: 3px; }
+.story-feed .feed-title { display: block; font-size: 0.88rem; color: var(--s-ink); margin-top: 2px; }
 .story-feed .feed-value {
-  font-family: var(--s-mono); font-size: 0.85rem; color: var(--s-ink-2);
+  font-family: var(--s-mono); font-size: 0.78rem; color: var(--s-ink-2);
   font-variant-numeric: tabular-nums;
 }
-.story-hint { font-size: 0.82rem; color: var(--s-ink-3); margin: 24px 0 0; line-height: 1.5; }
+.story-hint { font-size: 0.75rem; color: var(--s-ink-3); margin: 12px 0 0; line-height: 1.5; }
+.story[data-chrome='band'] .story-hint { display: none; }
 
 /* ------------------------------------------------------- hover card ---- */
 .story-card {
@@ -678,127 +683,51 @@ main { padding: 0 clamp(16px, 4vw, 40px) 80px; }
 /* ---------------------------------------------------------- transport -- */
 .story-bar {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 7;
-  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
-  padding: 14px clamp(14px, 3vw, 26px) 16px;
+  height: var(--s-bar-h);
+  display: flex; align-items: center; gap: 14px;
+  padding: 0 clamp(12px, 3vw, 26px);
   background: linear-gradient(rgba(7, 10, 16, 0), rgba(7, 10, 16, 0.86) 45%);
 }
 .story-transport { display: flex; gap: 8px; }
-.story-dots { display: flex; gap: 4px; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
+.story-dots { display: flex; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.story[data-chrome='band'] .story-dots {
+  flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+  flex: 1; min-width: 0;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+}
+.story-dots::-webkit-scrollbar { display: none; }
 .story-dot {
   font: inherit; font-family: var(--s-mono); font-size: 0.64rem;
   letter-spacing: 0.08em; cursor: pointer; color: var(--s-ink-3);
   background: transparent; border: 1px solid transparent; border-radius: 2px;
-  padding: 4px 9px; min-height: 26px;
+  padding: 4px 9px; min-height: 26px; white-space: nowrap;
 }
 .story-dot:hover { color: var(--s-ink); border-color: var(--s-line); }
 .story-dot[aria-current='true'] { color: var(--s-ink); border-color: var(--s-accent); }
 .story-scrub { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 220px; }
+.story[data-chrome='band'] .story-scrub { display: none; }
 .story-scrub label {
   font-family: var(--s-mono); font-size: 0.62rem; letter-spacing: 0.14em;
   text-transform: uppercase; color: var(--s-ink-3);
 }
 .story-scrub input { flex: 1; accent-color: var(--s-accent); min-height: 28px; }
 
+/* Nameplates on a phone carry the name and nothing else: "$408B · 14 deals"
+   is twice the width of "AT&T Inc.", and that width is what costs some other
+   building its name on a 430px screen. The money is in the card and the
+   ledger, where it can be read rather than glanced at. */
+.story[data-chrome='band'] .tower-label { padding: 4px 8px 5px; border-radius: 3px; }
+.story[data-chrome='band'] .tower-label b { font-size: 11px; }
+.story[data-chrome='band'] .tower-label i { display: none; }
+.story[data-chrome='band'] .tower-label s { font-size: 9px; max-width: 20ch; margin-top: 4px; padding-top: 4px; }
+.story[data-chrome='band'] .tower-label--monument { max-width: 11rem; }
+.story[data-chrome='band'] .tower-label--monument i { display: none; }
+.story[data-chrome='band'] .floor-label { padding: 3px 8px 4px; }
+.story[data-chrome='band'] .floor-label b { font-size: 10.5px; }
+.story[data-chrome='band'] .floor-label i { font-size: 9px; }
+
 .story :where(a, button, input):focus-visible { outline: 2px solid var(--s-accent); outline-offset: 2px; }
-
-@media (max-width: 860px) {
-  .story-top { padding: 10px 12px; gap: 6px; }
-  .story-mark { display: none; }
-  .story-btn { padding: 4px 9px; font-size: 0.62rem; letter-spacing: 0.06em; }
-
-  /* A third of what it was. The card is the caption, not the article: chapter,
-     year, title and the opening lines. Anything more covers the city it is
-     describing, which is the thing worth looking at on a small screen. Tap to
-     read the rest. */
-  /* The card carries the whole chapter on a phone too. It is short enough to
-     fit because the type is smaller, and the camera lifts the city clear of
-     whatever height it ends up — see applyViewOffset. */
-  /* A fixed height, not a maximum. The camera is fitted to the part of the
-     frame this card leaves free, so a card that changes height between chapters
-     changes the fit with it — which is the zoom moving as the story runs. Eight
-     chapters of different-length prose, eight different framings. It is the
-     same height in all of them now, and the fit is the same arithmetic. */
-  .story-panel {
-    left: 10px; right: 10px; width: auto; bottom: calc(var(--s-bar-h, 108px) + 10px);
-    padding: 14px 15px 16px; max-height: 30vh; overflow-y: auto;
-    -webkit-mask-image: none; mask-image: none;
-  }
-  .sp-head { margin-bottom: 6px; }
-  .sp-chapter { font-size: 0.62rem; letter-spacing: 0.1em; }
-  .sp-clock { font-size: 1.1rem; }
-  .story-panel h2 { font-size: 1.05rem; line-height: 1.15; margin-bottom: 7px; }
-  .story-body { font-size: 0.82rem; line-height: 1.5; }
-  .story-hint, .sp-deals { display: none; }
-
-  /* The chapter chips scroll rather than wrapping — three wrapped rows was what
-     pushed the transport up over the card. */
-  /* Label boxes are the real constraint on a phone, not the camera: they stay
-     the same pixel size while the frame is a quarter of the width, so only one
-     or two survive the declutter no matter how far the camera pulls back.
-     Smaller boxes are what actually gets more names on screen. */
-  /*  On a phone the plate carries the name and nothing else.
-   *
-   *  "$408B · 14 deals" is twice the width of "AT&T Inc.", and that width was
-   *  the whole problem: a 210px box on a 430px screen cannot stand beside
-   *  another one, so labels had to travel half a frame to find room and arrived
-   *  joined to their building by a diagonal across the city. A name-only chip is
-   *  a third of the width, four of them fit around the cluster with short
-   *  leaders, and the money is in the card and the ledger anyway — where it can
-   *  be read rather than glanced at. */
-  .tower-label { padding: 4px 9px 5px; border-radius: 3px; }
-  .tower-label b { font-size: 11.5px; }
-  .tower-label i { display: none; }
-  .tower-label s {
-    font-size: 9px; max-width: 20ch; margin-top: 4px; padding-top: 4px;
-  }
-  /* The Bell System's caption is two lines of prose, and on a phone those two
-     lines are half the width of the frame for the first three years — which is
-     three years of some other company having nowhere to put its name. The card
-     is already saying it; the monument just needs to be identified. */
-  .tower-label--monument { max-width: 11rem; }
-  .tower-label--monument i { display: none; }
-  .tower-label b { font-size: 11px; }
-  .tower-label i { font-size: 9px; margin-top: 1px; }
-  .floor-label { padding: 3px 8px 4px; }
-  .floor-label b { font-size: 10.5px; }
-  .floor-label i { font-size: 9px; }
-
-  .story-bar { gap: 10px; padding: 10px 12px 12px; flex-wrap: nowrap; }
-  .story-dots {
-    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
-    flex: 1; min-width: 0;
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
-    mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
-  }
-  .story-dots::-webkit-scrollbar { display: none; }
-  .story-dot { white-space: nowrap; }
-  .story-scrub { display: none; }
-  .story-btn--play { min-width: 74px; }
-}
-
-@media (max-width: 460px) {
-  .story-panel { max-height: 32vh; }
-}
-
-/* A phone on its side: almost no height, plenty of width. The card goes back to
-   being a column beside the city rather than a band across it, which is the only
-   shape that leaves room to read a paragraph. */
-@media (max-height: 540px) and (min-width: 620px) {
-  .story-panel {
-    left: 12px; right: auto; width: min(46vw, 430px);
-    bottom: 62px; max-height: calc(100vh - 128px);
-    padding: 16px 18px 28px;
-  }
-  .story-panel h2 { font-size: 1.25rem; margin-bottom: 8px; }
-  /* Wide enough to read the paragraph where it stands, so the sheet and its
-     button are not needed — and the body must be put back, since the portrait
-     rules above hid it. */
-  .story-body { display: block; font-size: 0.85rem; line-height: 1.5; }
-  .sp-head { margin-bottom: 10px; }
-  .sp-clock { font-size: 1.15rem; }
-  .sp-deals, .story-hint { display: none; }
-  .story-bar { padding: 8px 12px 10px; }
-}
 
 
 /* ---------------------------------------------------------- footer ---- */

@@ -1,31 +1,49 @@
 // Story mode — the industry as a city.
 //
-// One building per company that is still standing today. One storey per
-// acquisition it made, stacked in the order the deals closed, with storey
-// height set by the announced price — so a building's total height is the money
-// it spent buying its way to where it is. Press play and the city builds itself
-// between 1983 and 2026.
+// One building per company that is still standing today and bought something
+// (or bid for something and was refused). One storey per acquisition, stacked
+// in the order the deals closed, with storey height set by the announced price
+// — so a building's total height is the money it spent buying its way to where
+// it is. Press play and the city builds itself between 1983 and 2026.
 //
-// Deals that never closed are here too, as ghost storeys: red outlines hanging
-// beside the building at the height they would have occupied. The largest of
-// them, WorldCom's $129B bid for Sprint, is taller than most finished buildings
-// on the plaza.
+// Deals that never closed are here too: a red outline that rises out of the
+// bidder's roof as the deal is announced, collapses back into it when it is
+// blocked, and leaves a scar on the parapet. The largest of them, WorldCom's
+// $129B bid for Sprint, is taller than most finished buildings on the plaza.
 //
-// Height is linear in deal value with a minimum, so the smallest deals are
-// visible at all; exact figures ride on the labels and in the ledger. The
-// architecture is borrowed from Chicago — bundled tubes, art-deco setbacks,
-// terracotta, Chicago School masonry — and carries no meaning at all: massing,
-// façade and crown are decoration, and only storey height is data. Perspective
-// makes 3D heights hard to compare precisely, so the flat bar chart on the page
-// stays the accurate view and this is the one you walk around.
+// The architecture is borrowed from Chicago — bundled tubes, art-deco
+// setbacks, terracotta, Chicago School masonry — and carries no meaning at
+// all: massing, façade and crown are decoration, and only storey height is
+// data. The flat bar chart on the page stays the accurate view; this is the
+// one you walk around.
+//
+// Three systems here are deliberately rigid, because each one failed in an
+// earlier build whenever it was allowed to be clever:
+//
+//  - THE PLAZA. Every building has a plot from the first frame to the last.
+//    Nothing moves, appears, or disappears; only storeys grow. The one
+//    exception is written into the story itself: the Bell System's monument
+//    stands until the 1984 breakup and then leaves its footprint.
+//
+//  - THE CAMERA. One shot for the whole story, fitted once to the finished
+//    2026 skyline against chrome bands that are constants — never measured
+//    from the DOM — and taken outright, not glided into. Chapters do not move
+//    it; years do not move it; the card resizing does not move it. Dragging
+//    orbits; a tap does not; a new chapter returns to the shot.
+//
+//  - THE LABELS. Every plate is measured off-screen up front, each chapter's
+//    arrangement is solved once (labels.js), and every frame of that chapter
+//    draws the same arrangement verbatim. The only thing that moves during a
+//    chapter is each leader line, stretching to its roof as the roof grows.
+//    Lit and named are the same set: a plate that cannot be placed turns its
+//    building dark, so a lit window always has a name over it.
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 
 import { solveLabels } from './labels.js';
 import {
-  CHAPTERS, DEALS, START_YEAR, END_YEAR,
+  CHAPTERS, DEALS, START_YEAR,
   byId, finalName, nameAt, FAMILIES, money, yr,
 } from './model.js';
 
@@ -35,28 +53,36 @@ const MIN_FLOOR = 0.55;      // so a $1B deal is still a visible storey
 const FLOOR_GAP = 0.06;
 const PLINTH_H = 1.2;
 const TOWER_W = 3.0;
-const ASSET_W = 2.25;        // partial asset buys are set back from the façade
 
 const GRID_COLS = 4;
 // Block pitch: building + pavement + street. Generous, because the labels need
 // somewhere to stand as much as the buildings do — shoulder to shoulder, a
 // nameplate could not sit over its own roof without landing on its neighbour's.
-const GRID_STEP = 13.6;
+const GRID_STEP = 14.4;
 const FAB_BLOCKS = 8;        // how far the street grid and its blocks run out
 const BLOCK_W = 7.6;         // pavement slab around each building
 const ROAD_W = 2.8;
-const MONUMENT_Z = 0;   // the middle block of the plaza — the city grows around it
+// The Bell System's plaque takes a middle block and the city is laid out
+// around it: the ground the rest of this was built on.
+const MONUMENT_ROW = 2;
+const MONUMENT_COL = 2;
+const MONUMENT_X = (MONUMENT_COL - (GRID_COLS - 1) / 2) * GRID_STEP;
+const MONUMENT_Z = (MONUMENT_ROW - (GRID_COLS - 1) / 2) * GRID_STEP;
+// Which plot each building gets: tallest first, back row to front, centre
+// columns before the edges — so the skyline peaks mid-frame and the short
+// buildings stand where they cannot be hidden.
+const COL_ORDER = [1, 2, 0, 3];
 
 const RISE_YEARS = 0.55;     // how long a storey takes to slide into place
 
 const TAU = Math.PI * 2;
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 // How long a blocked deal stands in the sky: announced a year out, collapsing
-// over the year after. Both the animation and the camera framing read this, so
-// a deal can never be in shot for one and out of shot for the other.
+// over the year after. The animation, the chapter casting and the camera fit
+// all read these, so a deal can never be in shot for one and out for another.
 const GHOST_BEFORE = 1.1;
 const GHOST_AFTER = 0.85;
-/** Deterministic 0..1 — the surroundings must look the same on every visit. */
+/** Deterministic 0..1 — the city must look the same on every visit. */
 const noise = (i) => {
   const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
   return x - Math.floor(x);
@@ -67,8 +93,6 @@ const noise = (i) => {
 const SKY_TOP = 0x0a1326;
 const SKY_MID = 0x1a2c47;
 const SKY_HORIZON = 0x46495a;
-// Low and a little behind the default view, so the moon is in frame and the
-// buildings throw long shadows across the plaza.
 const SUN_DIR = new THREE.Vector3(0.402, 0.186, -0.903).normalize();
 const RIDGES = [
   { radius: 400, min: 14, max: 40, seed: 8.9, peak: '#28334a', haze: '#46495a' },
@@ -77,9 +101,6 @@ const RIDGES = [
   { radius: 232, min: 5, max: 15, seed: 6.4, peak: '#171f30', haze: '#46495a' },
 ];
 
-// The city sits on a paved plaza, inside a wider low-rise city that fades into
-// haze. At night the ground is nearly all reflected light, so the neutrals are
-// cool and close together — contrast comes from the windows, not the paving.
 const COLOR = {
   land: 0x1b2430,       // open country around the city
   plaza: 0x2b3341,      // the paved ground the blocks sit on
@@ -94,12 +115,8 @@ const COLOR = {
   stone: 0x2a3543,
 };
 
-const OUTSKIRTS = 26;   // where the plaza ends and the surroundings begin
-
-// Architecture, borrowed from Chicago. Massing, façade and crown are decoration
-// — only storey HEIGHT carries data. `profile` returns the width multiplier at a
-// given fraction of the finished height, which is what gives each building its
-// setbacks and taper.
+// Architecture, borrowed from Chicago. `profile` returns the width multiplier
+// at a given fraction of the finished height — setbacks and taper.
 const STYLES = {
   bundle: {
     label: 'Bundled tube, after the Sears Tower',
@@ -156,12 +173,9 @@ const STYLES = {
     crown: 'cornice',
   },
 };
-// The tallest buildings get the styles that were invented for tall buildings.
-// Reveal and sill are derived from the wall so a style only declares one hue.
 // Glazing is a lerp toward a single cool dark rather than a multiply: a
-// multiply gives a pale limestone plenty of contrast but crushes a dark blue
-// tube to a silhouette, and one near-black building in a pastel city reads as
-// a hole punched in it.
+// multiply gives pale limestone plenty of contrast but crushes a dark tube to
+// a silhouette, and one near-black building in a pastel city reads as a hole.
 const GLAZE = new THREE.Color('#2f3a49');
 const SHADE = new THREE.Color('#232b36');
 for (const st of Object.values(STYLES)) {
@@ -178,13 +192,9 @@ const WIN_COLS = 8;   // windows per tile — wide enough that the lit pattern
                       // does not obviously repeat across a façade
 
 /** Windows drawn with a recess, a sill and a lintel rather than a flat swatch.
- *  One window row per tile vertically, so the repeat can be set per storey and
- *  a tall storey gets more rows instead of a squashed grid.
- *
- *  `lit` returns the emissive companion instead: black wall, and each window
- *  filled at its own brightness. Some are dark, a few are bright, most are in
- *  between — a façade where every pane matches reads as a light box, not an
- *  office block at night. */
+ *  `lit` returns the emissive companion instead: black wall, each window at
+ *  its own brightness — a façade where every pane matches reads as a light
+ *  box, not an office block at night. */
 function facadeTexture({ wall, glass, reveal, sill }, lit = false, seed = 0) {
   const c = document.createElement('canvas');
   c.width = 16 * WIN_COLS;
@@ -196,8 +206,6 @@ function facadeTexture({ wall, glass, reveal, sill }, lit = false, seed = 0) {
     const x = col * 16;
     if (lit) {
       const r = noise(seed * 31.4 + col * 7.3);
-      // A third of the panes are dark, and the rest range from a dim desk lamp
-      // to a fully lit floorplate.
       if (r < 0.24) continue;
       const v = 0.34 + ((r - 0.24) / 0.76) ** 1.5 * 0.66;
       const warm = noise(seed * 12.9 + col * 3.1);
@@ -224,10 +232,9 @@ function facadeTexture({ wall, glass, reveal, sill }, lit = false, seed = 0) {
 }
 
 /** Box-project UVs onto a unit-cube geometry, choosing the plane from the
- *  dominant normal axis. ExtrudeGeometry's own UVs are laid out for a flat
- *  shape, so a façade mapped with them smears; this gives every side face a
- *  clean 0–1 sweep in x/z and 0–1 up in y. `zx` is depth ÷ width, which keeps
- *  windows the same size on the short faces of a slab as on the long ones. */
+ *  dominant normal axis, so every side face gets a clean 0–1 sweep. `zx` is
+ *  depth ÷ width, which keeps windows the same size on the short faces of a
+ *  slab as on the long ones. */
 function boxUV(geo, zx = 1) {
   const pos = geo.attributes.position;
   const nor = geo.attributes.normal;
@@ -254,9 +261,8 @@ function boxUV(geo, zx = 1) {
   return geo;
 }
 
-/** A unit cube with chamfered edges and slightly rounded vertical corners.
- *  Hard 90-degree edges are the giveaway that something was thrown together —
- *  a chamfer a few centimetres wide catches the sun along every arris and is
+/** A unit cube with chamfered edges and slightly rounded vertical corners — a
+ *  chamfer a few centimetres wide catches the light along every arris and is
  *  most of the difference between "boxes" and "buildings". */
 function chamferedBox(bevel = 0.028, radius = 0.05, curve = 3) {
   const hw = 0.5 - bevel;
@@ -299,15 +305,8 @@ const chapterSeconds = (ch) => Math.min(16, Math.max(5, 4.5 + (ch.yearTo - ch.ye
 
 // ------------------------------------------------------------------ towers --
 // A building is one surviving company plus everything that ended up inside it.
-//
-// A company that never bid for anything gets no building. It used to get a plot
-// on the grounds that a low-rise is an honest picture of a company that did not
-// spend its way anywhere — but this city is about the deals, and a plot with no
-// storeys and no failed bids is a building the story never has a reason to name.
-// Standing dark in the middle of the plaza, arriving in some year for no stated
-// reason, those read as clutter around the buildings that mean something. They
-// are in the ledger and the bubble map, where a company with no acquisitions is
-// still a company.
+// A company that never bid for anything gets no building — it is in the ledger
+// and the bubble map, where a company with no acquisitions is still a company.
 function buildTowers() {
   const groups = [];
   for (const fam of FAMILIES) {
@@ -336,48 +335,59 @@ function buildTowers() {
     const heightAt = (year) => floors.reduce(
       (h, f) => (f.deal.year <= year ? f.base + f.h + FLOOR_GAP : h), PLINTH_H);
 
+    const ghosts = DEALS.filter((d) => d.type === 'failed' && inside.has(d.acquirer));
+    const pending = DEALS.filter((d) => d.type === 'pending' && inside.has(d.acquirer));
+
+    // The tallest this building ever stands, blocked bids and scaffolding
+    // included. The one fixed shot is framed against this, so nothing —
+    // not even a doomed $129B outline — can ever rise out of the frame.
+    let pendingTop = top;
+    for (const d of pending) pendingTop += floorHeight(d.valueB) + FLOOR_GAP;
+    let fitTop = pendingTop;
+    for (const d of ghosts) fitTop = Math.max(fitTop, heightAt(d.year) + floorHeight(d.valueB) + 0.5);
+
     return {
       ...g,
       founder,
       born: founder ? Math.max(founder.born, START_YEAR) : START_YEAR,
       floors,
       height: top,
+      fitTop: fitTop + 0.5,
       total: acquisitions.reduce((t, d) => t + (d.valueB || 0), 0),
       heightAt,
-      ghosts: DEALS.filter((d) => d.type === 'failed' && inside.has(d.acquirer)),
-      pending: DEALS.filter((d) => d.type === 'pending' && inside.has(d.acquirer)),
+      ghosts,
+      pending,
       ownership: DEALS.filter((d) => d.type === 'external' && !d.hideNode && inside.has(d.target)),
     };
   });
 
-  // Only the companies that tried something get a building — a closed deal or a
-  // blocked one. A bid that died is a storey the company never got to build, and
-  // it still needs a roof to stand over.
+  // Only the companies that tried something get a building — a closed deal or
+  // a blocked one. A bid that died is a storey the company never got to build,
+  // and it still needs a roof to stand over.
   const built = towers.filter((t) => t.floors.length || t.ghosts.length);
-  // Tallest at the back so nothing important hides behind anything else.
   built.sort((a, b) => b.height - a.height);
-  /*  The Bell System's footprint takes the middle block and the city is laid out
-   *  around it. It used to stand on its own behind the plaza, which read as a
-   *  grey box outside the square — a thing with no relationship to the city in
-   *  front of it. In the middle it is what the caption says it is: the ground
-   *  the rest of this was built on. */
+
+  // Plots. A fixed grid for the whole story: the monument's block is skipped,
+  // everything else fills back row to front, centre-out, tallest first.
   const rows = Math.ceil((built.length + 1) / GRID_COLS);
-  const centre = Math.floor(rows / 2) * GRID_COLS + Math.floor(GRID_COLS / 2);
+  const slots = [];
+  for (let row = 0; row < rows; row++) {
+    for (const col of COL_ORDER) {
+      if (row === MONUMENT_ROW && col === MONUMENT_COL) continue;
+      slots.push({ row, col });
+    }
+  }
   built.forEach((t, k) => {
-    const i = k >= centre ? k + 1 : k;
-    const row = Math.floor(i / GRID_COLS);
-    const col = i % GRID_COLS;
-    t.x = (col - (GRID_COLS - 1) / 2) * GRID_STEP;
-    t.z = (row - (rows - 1) / 2) * GRID_STEP;
+    const s = slots[k];
+    t.x = (s.col - (GRID_COLS - 1) / 2) * GRID_STEP;
+    t.z = (s.row - (rows - 1) / 2) * GRID_STEP;
     t.style = STYLES[k < 8 ? TALL_ORDER[k] : LOW_ORDER[(k - 8) % LOW_ORDER.length]];
     t.allDeals = [...t.floors.map((f) => f.deal), ...t.ghosts, ...t.pending, ...t.ownership];
   });
   return built;
 }
 
-/** A soft elliptical smudge, used as a contact shadow under each building.
- *  Shadow maps alone leave everything looking like it is hovering; a short
- *  ambient-occlusion falloff at the base is what actually sets an object down. */
+/** A soft elliptical smudge, used as a contact shadow under each building. */
 function contactTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
@@ -394,7 +404,7 @@ function contactTexture() {
   return t;
 }
 
-/** A soft flat blob — used for the sun's halo and for the clouds. */
+/** A soft flat blob — used for the moon's halo and for the clouds. */
 function blobTexture(alpha, stops) {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
@@ -408,9 +418,8 @@ function blobTexture(alpha, stops) {
   return t;
 }
 
-/** A ring of hills on the horizon. Unlit and unfogged — this is scenery, so it
- *  is painted with aerial perspective (hazy at the base, cooler at the peaks)
- *  rather than dropped into the lighting model. */
+/** A ring of hills on the horizon, painted with aerial perspective rather
+ *  than dropped into the lighting model. */
 function makeRidge({ radius, min, max, seed, peak, haze }, gapAt, gapHalf) {
   const segments = 200;
   const position = [];
@@ -429,7 +438,6 @@ function makeRidge({ radius, min, max, seed, peak, haze }, gapAt, gapHalf) {
   for (let i = 0; i < segments; i++) {
     const a0 = (i / segments) * TAU;
     const a1 = ((i + 1) / segments) * TAU;
-    // Leave the water's quarter open, so that horizon is lake meeting sky.
     const off = Math.abs(((a0 - gapAt + Math.PI) % TAU + TAU) % TAU - Math.PI);
     if (off < gapHalf) continue;
     const x0 = Math.sin(a0) * radius, z0 = Math.cos(a0) * radius;
@@ -448,22 +456,10 @@ function makeRidge({ radius, min, max, seed, peak, haze }, gapAt, gapHalf) {
   }));
 }
 
-/** A point walking clockwise round a square loop of half-size h. */
-function loopPoint(s, h, out) {
-  const side = h * 2;
-  const p = ((s % (side * 4)) + side * 4) % (side * 4);
-  if (p < side) out.set(-h + p, 0, h);
-  else if (p < side * 2) out.set(h, 0, h - (p - side));
-  else if (p < side * 3) out.set(h - (p - side * 2), 0, -h);
-  else out.set(-h, 0, -h + (p - side * 3));
-  return out;
-}
-
 // ------------------------------------------------------------------- AO ----
-// Screen-space ambient occlusion off the depth buffer. Shadow maps give you the
-// sun; this gives you the darkening where surfaces meet — inside setbacks, where
-// a building lands on its plinth, along a street. It is the difference between
-// a scene that is lit and a scene that is modelled.
+// Screen-space ambient occlusion off the depth buffer: the darkening where
+// surfaces meet. It is the difference between a scene that is lit and a scene
+// that is modelled.
 const AO_SAMPLES = 16;
 const RESOLVE_SHADER = {
   uniforms: {
@@ -526,8 +522,8 @@ const RESOLVE_SHADER = {
       vec2 texel = 1.0 / uResolution;
       vec3 P = viewPos(vUv, d);
 
-      // Normal from neighbouring depth, picking the nearer side of each axis so
-      // silhouette edges do not smear the basis.
+      // Normal from neighbouring depth, picking the nearer side of each axis
+      // so silhouette edges do not smear the basis.
       float dxr = texture2D(tDepth, vUv + vec2(texel.x, 0.0)).x;
       float dxl = texture2D(tDepth, vUv - vec2(texel.x, 0.0)).x;
       float dyu = texture2D(tDepth, vUv + vec2(0.0, texel.y)).x;
@@ -569,24 +565,9 @@ export function createStory(root) {
   const stage = root.querySelector('#story-stage');
   const labelLayer = root.querySelector('#story-labels');
   const towers = buildTowers();
-  // Declared up here because the camera fit reads them, and that runs before
-  // the declutter pass these used to sit beside.
+
   let stageW = 1;
   let stageH = 1;
-  let lastPad = { x: -1, y: -1, w: -1, h: -1 };
-  // The part of the frame the narration card leaves for the city, in NDC.
-  const freeNdc = { cx: 0, cy: 0, hx: 1, hy: 1 };
-  /*  Room kept around the city for its nameplates, in pixels: above the skyline
-   *  for a plate and its leader, and at each side, because a building standing
-   *  at the edge of the frame has nowhere to put its name and loses it.
-   *
-   *  The headroom has to clear the toolbar as well as the plate. Sixty pixels of
-   *  sky above the tallest roof sounds generous until you notice the toolbar is
-   *  fifty-six pixels of it, which leaves four — so AT&T, whose roof is at the
-   *  top of the shot by definition, had nowhere to put its name in any chapter
-   *  where its plate carried a second line. */
-  const LABEL_HEADROOM = () => (stageW < 760 ? 92 : 88);
-  const LABEL_MARGIN = 52;
   const disposables = [];
   const track = (x) => { disposables.push(x); return x; };
 
@@ -597,18 +578,16 @@ export function createStory(root) {
   camera.position.set(0, 30, 70);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   stage.appendChild(renderer.domElement);
 
-  // Supersample: the composer means MSAA no longer reaches the canvas, and
+  // Supersample: the resolve pass means MSAA no longer reaches the canvas, and
   // rendering above the display's own ratio is better anti-aliasing anyway.
   renderer.setPixelRatio(Math.min(devicePixelRatio * 1.3, 2));
 
   // The scene renders into a linear target that carries its own depth; the
   // resolve pass then reads colour and depth together and writes the canvas.
-  // Ping-ponging a composer over a shared depth texture is a feedback loop.
   const sceneTarget = new THREE.WebGLRenderTarget(1, 1, {
     type: THREE.HalfFloatType,
     depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType),
@@ -626,8 +605,6 @@ export function createStory(root) {
   resolve.material.uniforms.tDepth.value = sceneTarget.depthTexture;
   const ao = resolve.material.uniforms;
 
-  const labelRenderer = new CSS2DRenderer({ element: labelLayer });
-
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
@@ -635,7 +612,7 @@ export function createStory(root) {
   controls.maxDistance = 240;
   controls.maxPolarAngle = Math.PI * 0.485;   // never below street level
 
-  // -------------------------------------------------------------- daylight --
+  // -------------------------------------------------------------- night sky --
   const sky = new THREE.Mesh(
     track(new THREE.SphereGeometry(560, 32, 16)),
     track(new THREE.ShaderMaterial({
@@ -659,8 +636,8 @@ export function createStory(root) {
   );
   scene.add(sky);
 
-  // Sky glow above, almost nothing bouncing off the ground: at night the ambient
-  // term has to stay low or every window stops reading as lit.
+  // Sky glow above, almost nothing bouncing off the ground: at night the
+  // ambient term has to stay low or every window stops reading as lit.
   scene.add(new THREE.HemisphereLight(0x4a648c, 0x14202c, 1.25));
   const sun = new THREE.DirectionalLight(0xb6cdf0, 1.35);
   sun.position.copy(SUN_DIR).multiplyScalar(260);
@@ -676,17 +653,15 @@ export function createStory(root) {
   sun.shadow.normalBias = 0.035;
   scene.add(sun, sun.target);
 
-  // A fill from the camera side, so a façade turned away from the moon still has
-  // a readable edge rather than going to pure black.
+  // A fill from the camera side, so a façade turned away from the moon still
+  // has a readable edge rather than going to pure black.
   const fill = new THREE.DirectionalLight(0x6d8fb5, 0.55);
   fill.position.set(-0.3, 0.55, 1).multiplyScalar(80);
   scene.add(fill);
 
-  // The moon, with a halo, so the light has a source you can see. Tighter and
-  // far dimmer than the sun it replaced — a night sky's glare is a small hard
-  // disc with a thin bloom, not a wide wash.
+  // The moon, with a halo, so the light has a source you can see.
   {
-    const sunAt = SUN_DIR.clone().multiplyScalar(430);
+    const moonAt = SUN_DIR.clone().multiplyScalar(430);
     const glare = track(blobTexture(1, [
       [0, 0.9], [0.045, 0.72], [0.08, 0.22], [0.2, 0.06], [0.5, 0.012], [1, 0],
     ]));
@@ -700,14 +675,13 @@ export function createStory(root) {
         depthWrite: false,
         fog: false,
       })));
-      halo.position.copy(sunAt);
+      halo.position.copy(moonAt);
       halo.scale.setScalar(size);
       scene.add(halo);
     }
   }
 
-  // Stars — a single additive point cloud on the sky dome, thinning towards the
-  // horizon where the city's own glow washes them out.
+  // Stars, thinning towards the horizon where the city's glow washes them out.
   {
     const n = 700;
     const pos = new Float32Array(n * 3);
@@ -742,9 +716,8 @@ export function createStory(root) {
     }))));
   }
 
-  // A few soft clouds, drifting. At night they are darker than the sky they sit
-  // in except where the city lights their undersides, so they read as mass
-  // rather than as the smoke the white daytime version turned into.
+  // A few soft clouds, drifting — darker than the sky except where the city
+  // lights their undersides, so they read as mass rather than smoke.
   const clouds = [];
   {
     const tex = track(blobTexture(0.9, [[0, 1], [0.45, 0.62], [1, 0]]));
@@ -768,8 +741,7 @@ export function createStory(root) {
     }
   }
 
-  // Mountains on the horizon, painted rather than lit — near ridges darker,
-  // far ones hazier, each fading into the sky along its base.
+  // Mountains on the horizon — near ridges darker, far ones hazier.
   for (const r of RIDGES) {
     const mesh = makeRidge(r, Math.PI / 2, 0);
     track(mesh.geometry);
@@ -792,17 +764,13 @@ export function createStory(root) {
     return mesh;
   };
 
-  // Open country, the paving that runs the whole grid, then the brighter plaza
-  // the data blocks stand on.
   flat(1600, 1600, COLOR.land, 0);
   flat(FAB_BLOCKS * 2 * GRID_STEP, FAB_BLOCKS * 2 * GRID_STEP, COLOR.land, 0.005);
   flat(span + GRID_STEP * 2.4, span + GRID_STEP * 2.4, COLOR.plaza, 0.01);
 
-
-  // Streets: soft bands a shade lighter than the ground. No asphalt, no lane
-  // markings — the markings were most of what made the ground look busy. The
-  // grid runs the full extent of the city, not just the data blocks, so the
-  // surroundings stand on streets like everything else.
+  // Streets: soft bands a shade lighter than the ground, running the full
+  // extent of the city so the surroundings stand on streets like everything
+  // else. No asphalt, no lane markings.
   {
     const length = FAB_BLOCKS * 2 * GRID_STEP;
     const roadGeo = track(new THREE.PlaneGeometry(ROAD_W, length));
@@ -835,27 +803,15 @@ export function createStory(root) {
 
   // ------------------------------------------------------------ outskirts ---
   // The city we care about, sitting inside an ordinary one that fades into
-  // haze. Nothing out here is labelled, so the data buildings stay the heroes
-  // while the skyline stops ending in mid-air.
-  const extraTrees = [];
-
-  // Windows on the surrounding fabric too. A field of blank boxes standing next
-  // to windowed towers is what made the outskirts read as packaging foam, and
-  // it is the first thing the eye picks up in a wide shot. Instances vary in
-  // size, so the shader divides the instance's own scale by the window pitch —
-  // one window is the same size on a two-storey shed as on a ten-storey block.
-  // Declared before buildSurround() runs, since that is what reads them.
+  // haze. Nothing out here is labelled or lit, so the data buildings stay the
+  // heroes while the skyline stops ending in mid-air.
   const FAB_W = 2.7;    // world units per pair of windows
   const FAB_H = 1.15;   // world units per storey
-  const FAB_COLS = 6;   // windows per tile, same reasoning as the towers
+  const FAB_COLS = 6;
 
   function fabricFacade(hex) {
     const wall = new THREE.Color(hex);
-    // Glazing but no glow. The surroundings used to carry an emissive map of
-    // their own, which made a lit window mean nothing — the eye had to read the
-    // labels to find out which buildings the chapter was about. Now only the
-    // story's own towers are lit, and the fabric catches the moon and the
-    // street lamps and nothing else.
+    // Glazing but no glow: only the story's own towers are lit.
     const paint = () => {
       const c = document.createElement('canvas');
       c.width = 16 * FAB_COLS;
@@ -888,20 +844,13 @@ export function createStory(root) {
           float ax = abs( normal.x ), ay = abs( normal.y ), az = abs( normal.z );
           if ( ay >= ax && ay >= az ) {
             vMapUv = vec2( 0.02, 0.02 );   // roofs and soffits stay blank
-            #ifdef USE_EMISSIVEMAP
-              vEmissiveMapUv = vec2( 0.02, 0.02 );
-            #endif
           } else {
             vec3 iS = vec3(
               length( instanceMatrix[ 0 ].xyz ),
               length( instanceMatrix[ 1 ].xyz ),
               length( instanceMatrix[ 2 ].xyz ) );
             vec2 fs = ax >= az ? vec2( iS.z, iS.y ) : vec2( iS.x, iS.y );
-            vec2 fScale = fs / vec2( ${FAB_W.toFixed(2)}, ${FAB_H.toFixed(2)} );
-            vMapUv *= fScale;
-            #ifdef USE_EMISSIVEMAP
-              vEmissiveMapUv *= fScale;
-            #endif
+            vMapUv *= fs / vec2( ${FAB_W.toFixed(2)}, ${FAB_H.toFixed(2)} );
           }
         #endif
       `);
@@ -912,9 +861,9 @@ export function createStory(root) {
   buildSurround();
 
   function buildSurround() {
-    // Which block indices the data city already occupies — the fabric fills
-    // every other block on the same grid, so no building stands in a field.
-    const rows = Math.ceil(towers.length / GRID_COLS);
+    // Which blocks the plaza already occupies — the fabric fills the rest of
+    // the same lattice, with an empty ring so nothing crowds the story.
+    const rows = Math.ceil((towers.length + 1) / GRID_COLS);
     const usedBlock = new Set();
     let minBX = Infinity; let maxBX = -Infinity; let minBZ = Infinity; let maxBZ = -Infinity;
     for (let r = 0; r < rows; r++) {
@@ -930,8 +879,7 @@ export function createStory(root) {
       && bz >= minBZ - 1 && bz <= maxBZ + 1;
 
     {
-      // Night walls: cool and dark, barely separated. All the variation the eye
-      // gets out here comes from which windows are lit.
+      // Night walls: cool and dark, barely separated.
       const tones = [0x2b3441, 0x323b49, 0x28313d, 0x353f4d, 0x2e3744, 0x242c37];
       const geo = track(chamferedBox(0.05, 0.07, 2));
       const banks = tones.map((c) => {
@@ -945,23 +893,15 @@ export function createStory(root) {
       const used = tones.map(() => 0);
       const d3 = new THREE.Object3D();
       let i = 0;
-      // One block at a time, on the same lattice as the streets. Each block gets
-      // one building or a pair sharing the plot — never a scatter across the
-      // roadway, which is what made the old surroundings read as noise.
       for (let gx = -FAB_BLOCKS; gx < FAB_BLOCKS; gx++) {
         for (let gz = -FAB_BLOCKS; gz < FAB_BLOCKS; gz++) {
           const key = `${gx + 0.5},${gz + 0.5}`;
           if (usedBlock.has(key)) continue;
-          // Leave a ring of empty blocks around the data city. In 1983 its
-          // buildings are a single storey tall, and anything built right up
-          // against the plaza hides them completely.
           if (nearData(gx + 0.5, gz + 0.5)) continue;
           const cx = (gx + 0.5) * GRID_STEP;
           const cz = (gz + 0.5) * GRID_STEP;
           const away = Math.hypot(cx, cz);
           i++;
-          // Thin out with distance so the far grid dissolves into haze rather
-          // than ending in a wall.
           if (noise(i * 2.3) > 1.05 - away / 96) continue;
 
           const pair = noise(i * 7.7) > 0.62;
@@ -972,10 +912,9 @@ export function createStory(root) {
             i++;
             const b = Math.floor(noise(i * 3 + 1) * tones.length);
             if (used[b] >= 260) continue;
-            // Low against the plaza, rising with distance. It was the other way
-          // round — the tallest fabric stood closest — so the surroundings
-          // buried the very buildings the story is about.
-          const h = 0.8 + noise(i * 11) * (away < 46 ? 1.5 : away < 74 ? 2.8 : 3.8);
+            // Low against the plaza, rising with distance, so the surroundings
+            // never bury the buildings the story is about.
+            const h = 0.8 + noise(i * 11) * (away < 46 ? 1.5 : away < 74 ? 2.8 : 3.8);
             d3.position.set(cx + ox, h / 2, cz + (noise(i * 17) - 0.5) * 0.8);
             d3.scale.set(w, h, BLOCK_W * (0.62 + noise(i * 7) * 0.3));
             d3.updateMatrix();
@@ -988,14 +927,9 @@ export function createStory(root) {
   }
 
   // -------------------------------------------------------------- street ---
-  // The things that make a street look inhabited: a kerb to stand the pavement
-  // off the road, crossings at the junctions, lamps, and props along the edge.
   const steam = [];
   const steamTex = track(blobTexture(0.85, [[0, 1], [0.5, 0.5], [1, 0]]));
   {
-    const lines = [];
-    for (let i = 0; i <= GRID_COLS; i++) lines.push((i - GRID_COLS / 2) * GRID_STEP);
-
     // Kerbs — a lip around each block, one shade under the pavement.
     const kerbMat = track(new THREE.MeshStandardMaterial({ color: 0xcbbb9c, roughness: 1 }));
     const kerbGeo = track(new THREE.BoxGeometry(1, 0.19, 1));
@@ -1007,7 +941,9 @@ export function createStory(root) {
       scene.add(kerb);
     }
 
-    // Zebra crossings on the approaches to every junction.
+    // Zebra crossings on the approaches to every junction of the plaza.
+    const lines = [];
+    for (let i = 0; i <= GRID_COLS; i++) lines.push((i - GRID_COLS / 2) * GRID_STEP);
     const zebraGeo = track(new THREE.PlaneGeometry(0.42, 2.1));
     const zebraMat = track(new THREE.MeshStandardMaterial({ color: 0xf7efdc, roughness: 1 }));
     const zebras = new THREE.InstancedMesh(zebraGeo, zebraMat, lines.length * lines.length * 16);
@@ -1060,18 +996,13 @@ export function createStory(root) {
     });
     scene.add(posts, globes);
 
-    // A pool of sodium light on the pavement under each lamp. Real point lights
-    // at this count would cost more than the whole rest of the frame, and an
-    // additive decal is what actually reads — an unlit street under a lit lamp
-    // is most of why the ground looked dead.
+    // A pool of sodium light on the pavement under each lamp — an additive
+    // decal, because an unlit street under a lit lamp reads as dead ground.
     {
       const pool = track(blobTexture(0.95, [[0, 0.5], [0.35, 0.26], [0.7, 0.06], [1, 0]]));
       const geo = track(new THREE.PlaneGeometry(1, 1));
       geo.rotateX(-Math.PI / 2);
       const mat = track(new THREE.MeshBasicMaterial({
-        // Dimmer than they were: the lamp pools were the brightest thing on
-        // screen, which is a poor place for the eye to go when the subject of
-        // the frame is whichever three buildings have their lights on.
         map: pool, color: 0xffc987, transparent: true, opacity: 0.3,
         blending: THREE.AdditiveBlending, depthWrite: false, fog: true,
       }));
@@ -1087,8 +1018,7 @@ export function createStory(root) {
       scene.add(pools);
     }
 
-    // Street furniture along the kerbs, placed deterministically: planters with
-    // a clipped hedge, benches, and bins.
+    // Street furniture along the kerbs, placed deterministically.
     const propBox = track(new THREE.BoxGeometry(1, 1, 1));
     const stoneMat = track(new THREE.MeshStandardMaterial({ color: 0xd6c7a8, roughness: 1 }));
     const hedgeMat = track(new THREE.MeshStandardMaterial({ color: 0x7d9b6a, roughness: 1, flatShading: true }));
@@ -1104,7 +1034,7 @@ export function createStory(root) {
 
     const planters = new THREE.InstancedMesh(propBox, stoneMat, sites.length);
     const hedges = new THREE.InstancedMesh(propBox, hedgeMat, sites.length);
-    const seats = new THREE.InstancedMesh(propBox, woodMat, sites.length);
+    const seats = new THREE.InstancedMesh(propBox, woodMat, sites.length * 2);
     const bins = new THREE.InstancedMesh(propBox, metalMat, sites.length);
     for (const m of [planters, hedges, seats, bins]) { m.castShadow = true; m.count = 0; }
     const n = [0, 0, 0, 0];
@@ -1130,13 +1060,9 @@ export function createStory(root) {
     });
     planters.count = n[0]; hedges.count = n[1]; seats.count = n[2]; bins.count = n[3];
     scene.add(planters, hedges, seats, bins);
-
   }
 
   // ---------------------------------------------------------------- trees ---
-  // Trees as clustered low-poly canopies rather than cones on sticks — three
-  // overlapping blobs at slightly different scales read as foliage; one cone
-  // reads as a toy.
   {
     const canopy = track(new THREE.IcosahedronGeometry(0.5, 0));
     const trunkGeo = track(new THREE.CylinderGeometry(0.055, 0.08, 0.5, 5));
@@ -1150,14 +1076,12 @@ export function createStory(root) {
     for (const t of towers) {
       sites.push([t.x - 2.7, t.z + 2.7], [t.x + 2.7, t.z - 2.7]);
     }
-    // A belt of planting around the plaza, so the city sits in something.
     const edge = span / 2 + GRID_STEP * 0.75;
     for (let i = 0; i < 46; i++) {
       const a = (i / 46) * TAU;
       const r = edge + 2 + ((i * 13) % 7);
       sites.push([Math.sin(a) * r * 1.05, Math.cos(a) * r]);
     }
-    sites.push(...extraTrees);
 
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, sites.length);
     const blobs = leafMats.map((m) => new THREE.InstancedMesh(canopy, m, sites.length * 2));
@@ -1191,8 +1115,8 @@ export function createStory(root) {
     const bodyGeo = track(new THREE.BoxGeometry(0.66, 0.26, 1.45));
     const cabGeo = track(new THREE.BoxGeometry(0.58, 0.24, 0.68));
     const glassMat = track(new THREE.MeshStandardMaterial({ color: 0x9fb4c6, roughness: 0.25, metalness: 0.5 }));
-    // Only the two inner streets carry traffic: enough to feel alive, few enough
-    // that the ground stays calm.
+    // Only the two inner streets carry traffic: enough to feel alive, few
+    // enough that the ground stays calm.
     const lines = [1, 3].map((i) => (i - GRID_COLS / 2) * GRID_STEP);
     let k = 0;
     for (const at of lines) {
@@ -1222,7 +1146,6 @@ export function createStory(root) {
   }
 
   // ------------------------------------------------------------ buildings --
-  // One shared plane and texture for every contact shadow.
   const contactTex = track(contactTexture());
   const contactGeo = track(new THREE.PlaneGeometry(1, 1));
   const contactMat = track(new THREE.MeshBasicMaterial({
@@ -1240,17 +1163,13 @@ export function createStory(root) {
 
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
   const boxGeo = track(chamferedBox());
-  // Same volume, UVs pre-squeezed for the 1.34 : 0.66 slab footprint so its
-  // short faces get windows of the same size as its long ones.
   const slabGeo = track(boxUV(chamferedBox(), 0.66 / 1.34));
   const cylGeo = track(new THREE.CylinderGeometry(0.5, 0.5, 1, 40, 1));
   const edgeGeo = track(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)));
 
-  /** What a building wears on its head. Pure decoration — it sits above the
-   *  parapet and is never a storey, so it never stands for a deal. */
+  /** What a building wears on its head. Pure decoration — never a storey. */
   function makeCrown(style, w, keep) {
     const group = new THREE.Group();
-    // A crown in a deeper tone of the building's own colour, never a grey cap.
     const stone = keep(new THREE.MeshStandardMaterial({
       color: new THREE.Color(style.wall).multiplyScalar(0.88), roughness: 0.9,
     }));
@@ -1321,27 +1240,13 @@ export function createStory(root) {
   }
   const picks = [];
 
-  // The texture carries the hue — wall, glazing, sill — and the material colour
-  // carries only the value gradient, each storey a shade lighter than the one
-  // below it. Keeping those two jobs apart is what stops a dark brick style
-  // going to mud while a limestone one stays paper-white.
   const WIN_W = 0.6 * WIN_COLS;   // world units per tile of windows
   const WIN_H = 0.62;             // world units per window row
 
-  /*  A city where every window is lit has no subject. The chapter names the
-   *  companies it is about, and only those buildings keep their lights on —
-   *  everything else stands in the dark with the surrounding fabric, so the eye
-   *  goes to the three or four towers the narration is actually talking about.
-   *  Not quite to black: a trace of glow keeps glass reading as glass rather
-   *  than as a hole cut out of the skyline.
-   *
-   *  Killing the windows is not enough on its own. A limestone slab is a pale
-   *  stone whether or not anyone is home, so with its lights out it still
-   *  caught the moon and stood in front of AT&T looking like the brightest
-   *  thing on the plaza — a hero object with no name on it. The walls go down
-   *  with the windows, toward the same cool tone the surrounding fabric is
-   *  painted in, so an unlit building recedes into the fabric instead of
-   *  competing with the story from the front row. */
+  /* A city where every window is lit has no subject. Only the chapter's cast
+   * keeps its lights on; everything else stands dark with the surrounding
+   * fabric — walls as well as windows, because a pale stone building with its
+   * lights off still reads as the brightest thing on the plaza. */
   const LIT_ON = 3.2;
   const LIT_OFF = 0.04;
   const NIGHT_TONE = new THREE.Color(0x2b3441);
@@ -1357,8 +1262,6 @@ export function createStory(root) {
 
   function facade(tower, width, height, depth, lift, seed = 0) {
     const round = tower.style.plan === 'round';
-    // Walls are barely lit at night, so the value gradient that gave the massing
-    // depth by day is compressed — the light now comes out of the windows.
     const colour = new THREE.Color().setScalar(0.66 + 0.16 * lift);
     const repX = Math.max(1, Math.round((round ? width * Math.PI : width) / WIN_W));
     const repY = Math.max(1, Math.round(height / WIN_H));
@@ -1366,8 +1269,6 @@ export function createStory(root) {
     tex.needsUpdate = true;
     tex.anisotropy = maxAniso;
     tex.repeat.set(repX, repY);
-    // Each storey draws a different one of the tower's lit variants, so the
-    // pattern of lit panes changes as the eye goes up the building.
     const lit = track(tower.litTex[Math.abs(Math.round(seed)) % tower.litTex.length].clone());
     lit.needsUpdate = true;
     lit.anisotropy = maxAniso;
@@ -1401,7 +1302,7 @@ export function createStory(root) {
     t.tex = track(facadeTexture(t.style));
     t.mats = [];
     t.glow = 1;
-    // Six lit patterns per tower, dealt out storey by storey.
+    t.topNow = PLINTH_H;
     t.litTex = Array.from({ length: 6 }, (_, k) =>
       track(facadeTexture(t.style, true, t.x * 0.37 + t.z * 0.11 + k * 4.7)));
     t.trim = track(new THREE.MeshStandardMaterial({
@@ -1417,7 +1318,8 @@ export function createStory(root) {
     const widthAt = (base) => TOWER_W * t.style.profile(Math.min(1, base / Math.max(t.height, 0.001)));
     t.topWidth = widthAt(t.height);
 
-    // The plinth is the founding company itself — it appears the year it did.
+    // The plinth is the founding company itself. It stands, dark, from the
+    // first frame: plots never appear mid-story.
     const baseDims = planDims(t.style, widthAt(0) + 0.4);
     groundShadow(group, baseDims.x, baseDims.z, 0.17);
     const plinth = facade(t, baseDims.x, PLINTH_H, baseDims.z, 0, 0);
@@ -1442,20 +1344,9 @@ export function createStory(root) {
       picks.push(mesh);
       f.mesh = mesh;
 
-      // Walking up to a building is what makes its storeys readable, so each one
-      // carries a name that only appears once you have selected it.
-      const el = document.createElement('span');
-      el.className = 'floor-label';
-      el.innerHTML = `<b>${f.deal.target ? nameAt(f.deal.target, f.deal.year) : f.deal.title}</b>`
-        + `<i>${yr(f.deal.year)} · ${money(f.deal.valueB)}</i>`;
-      f.label = new CSS2DObject(el);
-      f.label.position.set(f.dx + 0.7, 0.16 + f.base + f.h / 2, f.dz - 0.2);
-      f.label.visible = false;
-      group.add(f.label);
-
-      // A string course at the head of each storey that is tall enough to carry
-      // one. Strong horizontal banding is what stops a stack of blocks reading
-      // as a stack of blocks.
+      // A string course at the head of each storey that is tall enough to
+      // carry one — strong horizontal banding is what stops a stack of blocks
+      // reading as a stack of blocks.
       if (f.h > 0.72) {
         const band = new THREE.Mesh(t.style.plan === 'round' ? cylGeo : boxGeo, t.trim);
         band.scale.set(dims.x + 0.13, 0.09, dims.z + 0.13);
@@ -1466,16 +1357,12 @@ export function createStory(root) {
       }
     }
 
-    // The crown: a parapet plus whatever the style tops itself off with.
     t.roof = makeCrown(t.style, t.topWidth, track);
     group.add(t.roof);
 
-    // A deal that died is the storey this building never got to build, so it
-    // belongs on top of the building at the height it stood that year — not
-    // floating off to one side, which is what made these read as stray boxes
-    // with no owner. It rises out of the roof as the deal is announced, then
-    // collapses back into it when the deal is blocked, and afterwards leaves
-    // only a thin mark on the parapet.
+    // A deal that died is the storey this building never got to build. It
+    // rises out of the roof as the bid is announced, collapses back into it
+    // when it is blocked, and leaves a thin scar on the parapet.
     t.ghostParts = t.ghosts.map((d) => {
       const h = floorHeight(d.valueB);
       const node = new THREE.Group();
@@ -1499,8 +1386,6 @@ export function createStory(root) {
       hit.visible = false;
       picks.push(hit);
 
-      // The scar: once the deal is dead, a short red band sits on the parapet
-      // for good, so the building still says "something was tried here".
       const scar = new THREE.Mesh(boxGeo, track(new THREE.MeshBasicMaterial({
         color: COLOR.ghost, transparent: true, opacity: 0.9,
       })));
@@ -1508,19 +1393,11 @@ export function createStory(root) {
       scar.visible = false;
       group.add(scar);
 
-      /*  No second label. A blocked deal used to get a red box of its own, and
-       *  on a narrow screen that box had to displace a nameplate to stand
-       *  anywhere — so the company it belonged to lost its name for the two
-       *  years the bid was in the sky, and got it back afterwards. That is the
-       *  "labels come and go" flicker, and it is not a placement problem: two
-       *  labels were competing to point at one building. The failed bid is a
-       *  line inside that building's own nameplate instead. One building, one
-       *  label, one stem — nothing to displace and nothing to lose. */
-      // Short name: the plate is already carrying a company name, and "Sprint
-      // (United Telecom)" on a second line makes the box wider than a third of
-      // a phone — which costs some other building its name entirely.
+      /* No second label. The failed bid is a line inside the bidder's own
+       * nameplate — one building, one label, one leader — so there is nothing
+       * to displace and nothing to lose when the outline is in the sky. */
       const target = (d.target ? nameAt(d.target, d.year) : d.title).replace(/\s*\(.*\)$/, '');
-      const caption = `✕ ${target} · ${money(d.valueB)} blocked`;
+      const caption = `✕ ${target}${d.valueB ? ` · ${money(d.valueB)}` : ''} blocked`;
 
       return { deal: d, node, shell, lines, hit, scar, caption, h };
     });
@@ -1543,7 +1420,7 @@ export function createStory(root) {
       return { deal: d, node };
     });
 
-    // A company changing hands doesn't add a storey — it changes the nameplate.
+    // A company changing hands doesn't add a storey — it hangs a beacon.
     t.beaconParts = t.ownership.map((d) => {
       const mesh = new THREE.Mesh(
         track(new THREE.SphereGeometry(0.24, 12, 10)),
@@ -1559,27 +1436,6 @@ export function createStory(root) {
       return { deal: d, mesh };
     });
 
-    const el = document.createElement('span');
-    el.className = 'tower-label';
-    // A company whose deals had no headline price is not a company that spent
-    // nothing, so it gets the count on its own rather than "$0B".
-    const deals = `${t.floors.length} ${t.floors.length === 1 ? 'deal' : 'deals'}`;
-    t.plate = `<b>${t.name}</b><i>${t.floors.length
-      ? (t.total ? `${money(t.total)} · ${deals}` : deals)
-      : 'never bought anyone'}</i>`;
-    el.innerHTML = t.plate;
-    t.label = new CSS2DObject(el);
-    t.labelEl = el;
-    t.label.visible = false;
-    group.add(t.label);
-
-    // The bid that needs the most room, since the box is sized for the chapter
-    // rather than for the moment.
-    t.ghostCaption = t.ghostParts.map((g) => g.caption).sort((a, b) => b.length - a.length)[0] || '';
-
-    // Everything the chapter can put out, gathered once the group is complete
-    // so no crown or string course is missed. Each keeps its own colour, so
-    // the dimming is a fade between two known states rather than a repaint.
     for (const o of collectMaterials(group)) {
       t.mats.push({
         mat: o,
@@ -1590,43 +1446,41 @@ export function createStory(root) {
     }
   }
 
-  // Rooftop plant, and a wisp of steam from a couple of them, which is most of
-  // what makes a roofline look like a roof rather than a lid.
+  // Rooftop plant, and a wisp of steam from a couple of roofs.
   {
     const ventGeo = track(new THREE.BoxGeometry(1, 1, 1));
     const ventMat = track(new THREE.MeshStandardMaterial({ color: 0x9a958c, roughness: 0.8, metalness: 0.2 }));
     towers.forEach((t, i) => {
-    if (t.floors.length < 2) return;
-    const w = t.topWidth;
-    for (let k = 0; k < 3; k++) {
-      const vent = new THREE.Mesh(ventGeo, ventMat);
-      const s = 0.26 + ((i * 5 + k * 3) % 4) * 0.09;
-      vent.scale.set(s, s * (0.6 + (k % 2) * 0.5), s);
-      vent.position.set((k - 1) * w * 0.26, 0, ((i + k) % 3 - 1) * w * 0.22);
-      vent.castShadow = true;
-      t.roof.add(vent);
-      vent.position.y = 0.18 + vent.scale.y / 2;
-    }
-    if (i % 4 !== 1) return;
-    const puff = new THREE.Sprite(track(new THREE.SpriteMaterial({
-      map: steamTex, transparent: true, opacity: 0.34, depthWrite: false,
-    })));
-    puff.scale.setScalar(2.2);
-    t.roof.add(puff);
-    steam.push({ node: puff, phase: i * 0.7, base: 0.4 });
+      if (t.floors.length < 2) return;
+      const w = t.topWidth;
+      for (let k = 0; k < 3; k++) {
+        const vent = new THREE.Mesh(ventGeo, ventMat);
+        const s = 0.26 + ((i * 5 + k * 3) % 4) * 0.09;
+        vent.scale.set(s, s * (0.6 + (k % 2) * 0.5), s);
+        vent.position.set((k - 1) * w * 0.26, 0, ((i + k) % 3 - 1) * w * 0.22);
+        vent.castShadow = true;
+        t.roof.add(vent);
+        vent.position.y = 0.18 + vent.scale.y / 2;
+      }
+      if (i % 4 !== 1) return;
+      const puff = new THREE.Sprite(track(new THREE.SpriteMaterial({
+        map: steamTex, transparent: true, opacity: 0.34, depthWrite: false,
+      })));
+      puff.scale.setScalar(2.2);
+      t.roof.add(puff);
+      steam.push({ node: puff, phase: i * 0.7, base: 0.4 });
     });
   }
 
   // ------------------------------------------------------------- monument --
-  // The Bell System made no acquisitions, so it gets no storeys. It is the
-  // ground the rest of the city was built on, and reads as a footprint.
+  // The Bell System made no acquisitions, so it gets no storeys: a lit stone
+  // plaque on the middle block, standing until the breakup, leaving a
+  // footprint. The one thing on the plaza allowed to disappear, because its
+  // disappearance is the first beat of the story.
   const monument = new THREE.Group();
-  monument.position.set(0, 0, MONUMENT_Z);
+  monument.position.set(MONUMENT_X, 0, MONUMENT_Z);
   scene.add(monument);
   {
-    // Lit like a monument is lit, from the ground. It is the only subject the
-    // first two years have, and in a fixed wide shot of a dark plaza an unlit
-    // slab is a shape you cannot find.
     const slab = new THREE.Mesh(boxGeo, track(new THREE.MeshStandardMaterial({
       color: COLOR.stone, roughness: 0.9,
       emissive: 0xbcd0ea, emissiveIntensity: 0.22,
@@ -1641,51 +1495,407 @@ export function createStory(root) {
     monument.add(slab);
     picks.push(slab);
     monument.userData.slab = slab;
-
-    const el = document.createElement('span');
-    el.className = 'tower-label tower-label--monument';
-    el.innerHTML = '<b>The Bell System</b><i>Broken up 1 January 1984 — every building here is a piece of it, or grew in the space it left</i>';
-    const label = new CSS2DObject(el);
-    label.position.set(0, 2.8, 0);
-    monument.add(label);
-    monument.userData.label = label;
   }
 
-  // -------------------------------------------------------------- playback --
+  // -------------------------------------------------------------- chapters --
+  const ghostLiveIn = (d, ch) => d.year - GHOST_BEFORE <= ch.yearTo
+    && d.year + GHOST_AFTER >= ch.yearFrom;
+
   const chapters = CHAPTERS.map((ch) => {
-    // Which buildings this chapter is about, straight from the deal years.
+    // Which buildings this chapter is about, straight from the deal years —
+    // plus any building whose blocked bid stands in the sky at some point in
+    // the chapter: a deal that fails is a beat in the story.
     const active = towers.filter((t) =>
       t.allDeals.some((d) => d.year >= ch.yearFrom && d.year <= ch.yearTo));
-    // Plus any building whose blocked deal stands in the sky at some point in
-    // the chapter. A deal that fails is a beat in the story, and it cannot be
-    // one if the camera frames it out of shot — which is what happened to
-    // EchoStar's bid for DirecTV.
     const ghostOwners = new Set(towers.filter((t) =>
-      t.ghosts.some((d) => d.year - GHOST_BEFORE <= ch.yearTo
-        && d.year + GHOST_AFTER >= ch.yearFrom)));
-    // Which bid, so the plate can name it for the whole chapter rather than for
-    // the two years the outline is in the sky. Showing it only in that window
-    // meant the box changed height halfway through a chapter — and a plate that
-    // changes height is a plate that moves. The chapter is about the bid; the
-    // plate can say so throughout it, and the outline still rises and collapses
-    // in the year it actually happened.
+      t.ghosts.some((d) => ghostLiveIn(d, ch))));
+    // The bid is named in the bidder's plate for the whole chapter, not for
+    // the two years the outline is up — a plate that changes height
+    // mid-chapter is a plate that moves.
     const ghostCaption = new Map();
     for (const t of ghostOwners) {
-      const p = t.ghostParts.find((g) => g.deal.year - GHOST_BEFORE <= ch.yearTo
-        && g.deal.year + GHOST_AFTER >= ch.yearFrom);
+      const p = t.ghostParts.find((g) => ghostLiveIn(g.deal, ch));
       if (p) ghostCaption.set(t, p.caption);
     }
     const framed = [...new Set([...active, ...ghostOwners])];
-    // A chapter with no deals of its own is either the prologue or the finale,
-    // and the city itself says which: whatever is standing when it ends. In
-    // 1983 that is nothing, so the plaza stays dark behind the monument; in
-    // 2026 it is everything, so the last chapter gets the whole skyline lit.
+    // A chapter with no deals is the prologue or the finale, and the city
+    // itself says which: whatever is standing when it ends. In 1983 that is
+    // nothing, so the plaza stays dark behind the monument.
     if (!framed.length) {
       framed.push(...towers.filter((t) => t.floors.some((f) => f.deal.year <= ch.yearTo)));
     }
     return { ...ch, active, framed, ghostOwners, ghostCaption };
   });
 
+  // ------------------------------------------------------------ label DOM --
+  // Plates and leaders are plain DOM, owned here — no CSS2DRenderer. Attached
+  // once, measured off-screen whenever the breakpoint changes, and positioned
+  // by writing a transform. Nothing is ever created or measured mid-chapter.
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const leaderSvg = document.createElementNS(SVGNS, 'svg');
+  leaderSvg.setAttribute('class', 'story-leaders');
+  labelLayer.appendChild(leaderSvg);
+
+  function makeLeader(id) {
+    const line = document.createElementNS(SVGNS, 'line');
+    const dot = document.createElementNS(SVGNS, 'circle');
+    dot.setAttribute('r', '2.5');
+    line.dataset.for = id;
+    dot.dataset.for = id;
+    line.style.display = 'none';
+    dot.style.display = 'none';
+    leaderSvg.append(line, dot);
+    return { line, dot };
+  }
+  const hideLeader = (l) => { l.line.style.display = 'none'; l.dot.style.display = 'none'; };
+
+  for (const t of towers) {
+    const el = document.createElement('span');
+    el.className = 'tower-label';
+    el.dataset.tower = t.id;
+    labelLayer.appendChild(el);
+    t.el = el;
+    t.htmlNow = '';
+    t.plateBox = null;
+    t.lead = makeLeader(t.id);
+  }
+
+  const MONO_ID = '__bell';
+  const MONO_HTML = '<b>The Bell System</b><i>Broken up 1 January 1984 — every building here is a piece of it, or grew in the space it left</i>';
+  const monoEl = document.createElement('span');
+  monoEl.className = 'tower-label tower-label--monument';
+  monoEl.dataset.tower = MONO_ID;
+  monoEl.innerHTML = MONO_HTML;
+  labelLayer.appendChild(monoEl);
+  const monoLead = makeLeader(MONO_ID);
+  let monoBox = null;
+
+  // One hidden element measures every plate the story will ever show. The
+  // sizes go stale only when the stage's breakpoint changes, and the cache is
+  // rebuilt then — never while a chapter is playing. (Attach, measure, detach
+  // was the old CSS2D dance; these elements simply never detach.)
+  const meter = document.createElement('span');
+  meter.style.cssText = 'position:absolute;left:-9999px;top:0;display:block;visibility:hidden;pointer-events:none;';
+  labelLayer.appendChild(meter);
+  let sizeCache = new Map();
+  function plateSize(html, cls = 'tower-label') {
+    const key = `${cls}|${html}`;
+    let s = sizeCache.get(key);
+    if (!s) {
+      meter.className = cls;
+      meter.innerHTML = html;
+      s = { w: Math.ceil(meter.offsetWidth), h: Math.ceil(meter.offsetHeight) };
+      sizeCache.set(key, s);
+    }
+    return s;
+  }
+
+  /** The plate text for one building in one chapter: its name as of the
+   *  chapter's end, what it has spent so far, and the blocked bid the chapter
+   *  is about, if it made one. Constant for the whole chapter by construction. */
+  function plateHTMLFor(t, ch) {
+    const done = t.floors.filter((f) => f.deal.year <= ch.yearTo);
+    const total = done.reduce((s, f) => s + (f.deal.valueB || 0), 0);
+    const deals = `${done.length} ${done.length === 1 ? 'deal' : 'deals'}`;
+    const meta = done.length ? (total ? `${money(total)} · ${deals}` : deals) : '';
+    const name = nameAt(t.id, ch.yearTo).replace(/\s*\(.*\)$/, '');
+    const cap = ch.ghostCaption.get(t) || '';
+    return `<b>${name}</b>${meta ? `<i>${meta}</i>` : ''}${cap ? `<s>${cap}</s>` : ''}`;
+  }
+
+  // ----------------------------------------------------------- the chrome --
+  // The interface's geometry is decided here, written to the stylesheet as
+  // custom properties, and reserved verbatim by the camera fit and the label
+  // solver. Nothing measures the DOM: a chapter with shorter prose gets the
+  // same framing and the same layout as one with longer prose.
+  let chrome = null;
+
+  function applyChrome() {
+    const w = stageW;
+    const h = stageH;
+    // 'side': the card is a column on the left. 'band': a strip above the
+    // transport — phones in portrait, where the width is the scarce thing.
+    const side = w >= 860 || (w >= 620 && h < 560);
+    const topH = side ? 48 : 40;
+    const barH = side ? 60 : 54;
+    const spec = {
+      side,
+      topH,
+      barH,
+      padX: 0,
+      padY: 0,
+      margin: side ? 46 : 14,
+      headroom: side ? 88 : 74,
+      rects: [],
+    };
+    if (side) {
+      spec.cardW = Math.min(400, Math.round(w * 0.30));
+      spec.cardMax = Math.min(Math.round(h * 0.52), 460);
+      spec.padX = spec.cardW + 28;
+      spec.rects.push({ x0: 6, y0: h - barH - spec.cardMax - 18, x1: spec.cardW + 20, y1: h });
+    } else {
+      spec.cardW = 0;
+      spec.cardMax = Math.round(Math.min(Math.max(148, h * 0.30), 232));
+      spec.padY = barH + spec.cardMax + 12;
+      spec.rects.push({ x0: 0, y0: h - spec.padY, x1: w, y1: h });
+    }
+    spec.rects.push({ x0: 0, y0: 0, x1: w, y1: topH + 2 });
+    spec.rects.push({ x0: 0, y0: h - barH - 2, x1: w, y1: h });
+    // Where the city itself may project: inside the chrome, under a headroom
+    // band tall enough for the tallest roof's nameplate and its leader, and
+    // clear of a side margin so an edge building can still carry a name.
+    spec.free = {
+      x0: (side ? spec.padX : 0) + spec.margin,
+      x1: w - spec.margin,
+      y0: topH + spec.headroom,
+      y1: h - (side ? barH + 12 : spec.padY) - 6,
+    };
+    chrome = spec;
+
+    root.dataset.chrome = side ? 'side' : 'band';
+    root.style.setProperty('--s-top-h', `${topH}px`);
+    root.style.setProperty('--s-bar-h', `${barH}px`);
+    root.style.setProperty('--s-card-w', `${spec.cardW}px`);
+    root.style.setProperty('--s-card-max', `${Math.max(80, spec.cardMax - 10)}px`);
+
+    // The frustum's centre is pushed away from the card, so the city composes
+    // into the free region rather than hiding behind the interface.
+    camera.aspect = (w + spec.padX) / (h + spec.padY);
+    if (spec.padX || spec.padY) camera.setViewOffset(w + spec.padX, h + spec.padY, 0, spec.padY, w, h);
+    else camera.clearViewOffset();
+    camera.updateProjectionMatrix();
+    ao.uProjInv.value.copy(camera.projectionMatrixInverse);
+  }
+
+  // -------------------------------------------------------------- the shot --
+  /* One shot, held for the whole story.
+   *
+   * Fitted once, to the whole plaza at its final height — blocked bids and
+   * scaffolding included — and never touched again: not per chapter, not per
+   * year, not when the card resizes. Nothing can ever grow out of a frame
+   * that was built for the finished city, and every building keeps the same
+   * place on the screen from 1983 to 2026. The story is told by which
+   * buildings are lit and named, not by where the camera is pointing. */
+  const shot = { pos: new THREE.Vector3(), target: new THREE.Vector3(), dist: 100, pitch: 0.46, azimuth: 0 };
+  const focusGoal = { pos: new THREE.Vector3(), target: new THREE.Vector3() };
+  let fitProbes = [];
+
+  function buildFitProbes() {
+    fitProbes = [];
+    const e = BLOCK_W / 2 + 0.4;
+    const blocks = towers.map((t) => ({ x: t.x, z: t.z, top: 0.16 + t.fitTop }));
+    blocks.push({ x: MONUMENT_X, z: MONUMENT_Z, top: 3.2 });
+    for (const b of blocks) {
+      for (const dx of [-e, e]) {
+        for (const dz of [-e, e]) {
+          fitProbes.push(new THREE.Vector3(b.x + dx, 0.08, b.z + dz));
+          fitProbes.push(new THREE.Vector3(b.x + dx, b.top, b.z + dz));
+        }
+      }
+    }
+  }
+  buildFitProbes();
+
+  function placeShot() {
+    const a = shot.azimuth;
+    shot.pos.set(
+      shot.target.x + Math.sin(a) * Math.cos(shot.pitch) * shot.dist,
+      Math.max(4, shot.target.y + Math.sin(shot.pitch) * shot.dist),
+      shot.target.z + Math.cos(a) * Math.cos(shot.pitch) * shot.dist,
+    );
+  }
+
+  /** Take the shot outright — no glide. A camera converging asymptotically
+   *  keeps every label a pixel or two out while it converges. */
+  function snapToShot() {
+    camera.position.copy(shot.pos);
+    controls.target.copy(shot.target);
+    camera.lookAt(shot.target);
+    camera.updateMatrixWorld(true);
+  }
+
+  const prj = new THREE.Vector3();
+  function projectPx(x, y, z, out) {
+    prj.set(x, y, z).project(camera);
+    out.x = (prj.x * 0.5 + 0.5) * stageW;
+    out.y = (-prj.y * 0.5 + 0.5) * stageH;
+    out.behind = prj.z > 1;
+    return out;
+  }
+  const P = { x: 0, y: 0, behind: false };
+
+  /** Fit by measurement, not by estimate: project every block's corners at
+   *  the tallest it will ever be, and close on a distance that fills the free
+   *  region and a look-at height that centres the city in it. Deterministic —
+   *  it reads the stage size and nothing else. */
+  function fitShot() {
+    const fr = chrome.free;
+    shot.pitch = 0.46;
+    shot.azimuth = 0;
+    shot.target.set(0, 7, 0);
+    shot.dist = 110;
+    const cy = (fr.y0 + fr.y1) / 2;
+    const vTan = Math.tan((camera.fov * Math.PI) / 360);
+    for (let pass = 0; pass < 24; pass++) {
+      placeShot();
+      snapToShot();
+      let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity;
+      for (const p of fitProbes) {
+        projectPx(p.x, p.y, p.z, P);
+        if (P.behind) { minX = -1e6; maxX = 1e6; break; }
+        minX = Math.min(minX, P.x); maxX = Math.max(maxX, P.x);
+        minY = Math.min(minY, P.y); maxY = Math.max(maxY, P.y);
+      }
+      const fill = Math.max((maxX - minX) / (fr.x1 - fr.x0), (maxY - minY) / (fr.y1 - fr.y0));
+      const err = (minY + maxY) / 2 - cy;
+      const wpp = (2 * shot.dist * vTan) / (stageH + chrome.padY);
+      shot.target.y -= err * wpp * 0.85;
+      shot.dist = Math.max(24, shot.dist * Math.min(1.6, Math.max(0.65, fill / 0.965)));
+      if (Math.abs(fill - 0.965) < 0.012 && Math.abs(err) < 1.2) break;
+    }
+    placeShot();
+    snapToShot();
+  }
+
+  // ------------------------------------------------------- chapter layouts --
+  /* Every chapter's label arrangement, solved in one sitting against the one
+   * fixed shot, then applied verbatim for as long as that chapter is on. The
+   * solver sees, for each cast building: the roof it will have when the
+   * chapter ends (the anchor), the roof it has when the chapter starts (the
+   * far end of the leader's travel), the plate's measured size with whatever
+   * caption this chapter puts in it, and the chrome. Facts about the year
+   * never feed back in: a plate that cannot be placed goes dark for the whole
+   * chapter, and that is the end of it. */
+  let layouts = [];
+  let litChapter = new Set();
+
+  function pickCast(ch) {
+    // A phone has room for about six nameplates. The cast is capped up front
+    // — the company whose bid the chapter is about first, then the biggest
+    // spenders — and does not change until the chapter does.
+    const room = chrome.side ? 99 : 6;
+    return ch.framed.slice()
+      .sort((a, b) => (ch.ghostOwners.has(a) ? 0 : 1) - (ch.ghostOwners.has(b) ? 0 : 1)
+        || (b.total || 0) - (a.total || 0))
+      .slice(0, room);
+  }
+
+  function blockRect(t, top) {
+    const e = TOWER_W * 0.62;
+    let x0 = Infinity; let x1 = -Infinity; let y0 = Infinity; let y1 = -Infinity;
+    for (const dx of [-e, e]) {
+      for (const dz of [-e, e]) {
+        for (const y of [0.3, top]) {
+          projectPx(t.x + dx, y, t.z + dz, P);
+          if (P.behind) return null;
+          x0 = Math.min(x0, P.x); x1 = Math.max(x1, P.x);
+          y0 = Math.min(y0, P.y); y1 = Math.max(y1, P.y);
+        }
+      }
+    }
+    return { x0, y0, x1, y1, owner: t.id };
+  }
+
+  function solveChapters() {
+    sizeCache = new Map();
+    layouts = chapters.map((ch) => {
+      const cast = pickCast(ch);
+      const items = [];
+      const buildings = [];
+      const info = new Map();
+      for (const t of cast) {
+        const caption = ch.ghostCaption.get(t) || '';
+        const html = plateHTMLFor(t, ch);
+        const size = plateSize(html);
+        const roofEnd = 0.16 + t.heightAt(ch.yearTo);
+        // The building's box covers the tallest it stands at any point in the
+        // chapter, blocked bids included, so a plate placed beside it stays
+        // beside it even at the bid's peak.
+        let peak = roofEnd;
+        for (const p of t.ghostParts) {
+          if (ghostLiveIn(p.deal, ch)) peak = Math.max(peak, 0.16 + t.heightAt(p.deal.year) + p.h + 0.4);
+        }
+        const rect = blockRect(t, peak);
+        if (rect) buildings.push(rect);
+        projectPx(t.x, roofEnd + 0.9, t.z, P);
+        if (P.behind) continue;
+        const ax = P.x;
+        const ay = P.y;
+        projectPx(t.x, 0.16 + t.heightAt(ch.yearFrom) + 0.2, t.z, P);
+        items.push({
+          id: t.id,
+          ax,
+          ay,
+          tipX: P.behind ? undefined : P.x,
+          tipY: P.behind ? undefined : P.y,
+          hw: size.w / 2 + 6,
+          hh: size.h / 2 + 6,
+          weight: (ch.ghostOwners.has(t) ? 1e12 : 0) + (t.total || 0) + 1,
+          reach: (chrome.side ? 250 : 175) + size.w / 2,
+        });
+        info.set(t.id, { t, html, size, caption, ax, ay });
+      }
+      // The Bell System's plaque is part of the same problem while it stands.
+      if (ch.yearFrom < 1986) {
+        const size = plateSize(MONO_HTML, 'tower-label tower-label--monument');
+        projectPx(MONUMENT_X, 2.4, MONUMENT_Z, P);
+        if (!P.behind) {
+          items.push({
+            id: MONO_ID,
+            ax: P.x,
+            ay: P.y,
+            hw: size.w / 2 + 6,
+            hh: size.h / 2 + 6,
+            weight: 1e13,
+            reach: (chrome.side ? 250 : 175) + size.w / 2,
+          });
+          info.set(MONO_ID, { size });
+        }
+      }
+      const { boxes } = solveLabels(items, {
+        width: stageW, height: stageH, chrome: chrome.rects, buildings,
+      });
+      return { boxes, info };
+    });
+  }
+
+  /** Put one chapter's stored arrangement on screen, verbatim. Runs when the
+   *  chapter changes and never while it plays. */
+  function applyChapter() {
+    const L = layouts[state.chapter];
+    litChapter = new Set();
+    if (!L) return;
+    for (const t of towers) {
+      const box = L.boxes.get(t.id);
+      const inf = L.info.get(t.id);
+      if (box && inf) {
+        litChapter.add(t);
+        if (t.htmlNow !== inf.html) { t.htmlNow = inf.html; t.el.innerHTML = inf.html; }
+        t.el.classList.toggle('has-ghost', !!inf.caption);
+        t.el.classList.remove('is-focus');
+        t.plateBox = { cx: box.cx, cy: box.cy, w: inf.size.w, h: inf.size.h };
+        t.el.style.transform = `translate(${Math.round(box.cx - inf.size.w / 2)}px, ${Math.round(box.cy - inf.size.h / 2)}px)`;
+        t.el.classList.add('is-on');
+      } else {
+        t.plateBox = null;
+        t.el.classList.remove('is-on', 'is-focus', 'has-ghost');
+        hideLeader(t.lead);
+      }
+    }
+    const mb = L.boxes.get(MONO_ID);
+    const mi = L.info.get(MONO_ID);
+    if (mb && mi) {
+      monoBox = { cx: mb.cx, cy: mb.cy, w: mi.size.w, h: mi.size.h };
+      monoEl.style.transform = `translate(${Math.round(mb.cx - mi.size.w / 2)}px, ${Math.round(mb.cy - mi.size.h / 2)}px)`;
+    } else {
+      monoBox = null;
+      monoEl.classList.remove('is-on');
+      hideLeader(monoLead);
+    }
+    root.dataset.layout = `${state.chapter}|${stageW}x${stageH}|${chrome.side ? 'side' : 'band'}`;
+  }
+
+  // -------------------------------------------------------------- playback --
   const state = {
     chapter: 0,
     year: START_YEAR,
@@ -1695,237 +1905,40 @@ export function createStory(root) {
     selected: null,
   };
 
-  const camGoal = new THREE.Vector3();
-  const lookGoal = new THREE.Vector3();
-  const shot = { centre: new THREE.Vector3(), dist: 80, azimuth: 0, pitch: 0.44 };
-  let spin = 0;
-
-  function fitTo(list, year, pad) {
-    if (!list.length) list = towers;
-    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, maxH = 6;
-    for (const t of list) {
-      minX = Math.min(minX, t.x - BLOCK_W / 2); maxX = Math.max(maxX, t.x + BLOCK_W / 2);
-      minZ = Math.min(minZ, t.z - BLOCK_W / 2); maxZ = Math.max(maxZ, t.z + BLOCK_W / 2);
-      maxH = Math.max(maxH, t.heightAt(year));
-    }
-    // The monument stands on the middle block, so the plaza's own bounds already
-    // contain it.
-    shot.centre.set((minX + maxX) / 2, maxH * 0.46, (minZ + maxZ) / 2);
-
-    // Fit against the area actually left over for the city, not the whole
-    // canvas: the frustum is offset to clear the narration card, so part of the
-    // frame is spoken for. Clamping the horizontal term to a square frame —
-    // which is what this used to do — fits a portrait phone as though it were
-    // as wide as it is tall, and the city spills off both sides.
-    const vFov = (camera.fov * Math.PI) / 180;
-    const fullH = stageH + lastPad.y;
-    const freeW = Math.max(120, stageW - lastPad.x);
-    const freeH = Math.max(120, stageH - lastPad.y);
-    const tanV = Math.tan(vFov / 2) * (freeH / fullH);
-    const tanH = Math.tan(vFov / 2) * (freeW / fullH);
-    // Labels stand above the roofs and off the sides, so a narrow frame needs
-    // more room than the buildings alone would ask for.
-    const room = stageW < 760 ? 7 : 5;
-    const fitY = (maxH / 2 + room) / tanV;
-    const fitX = ((maxX - minX) / 2 + room) / tanH;
-    const fitZ = ((maxZ - minZ) / 2 + room) / tanH;
-    shot.dist = Math.max(fitY, fitX, fitZ, 20) * pad * (stageW < 760 ? 1.1 : 1);
-    refineFit(list, year);
-  }
-
-  /** The estimate above treats the city as a flat box, which perspective does
-   *  not: a near, short building foreshortens downward and can drop out of
-   *  frame while the arithmetic says it fits. So check the answer — project
-   *  every building the chapter is about and pull back until each lands inside
-   *  the region the narration card leaves free. A building framed out cannot be
-   *  labelled, which is how a blocked deal went unnamed. */
-  function refineFit(list, year) {
-    if (!list.length) return;
-    const pos = camera.position.clone();
-    const quat = camera.quaternion.clone();
-    // Converge both ways. The estimate above fits the city's depth against the
-    // horizontal angle, which badly overshoots — a camera looking down at a
-    // shallow pitch foreshortens depth into a fraction of the screen — so
-    // trusting it left the city a smudge in the middle of the frame. Measuring
-    // the projection and closing on a target fill makes the estimate a starting
-    // guess rather than the answer.
-    // Centring the city's bounding box in the frame wastes the half of the
-    // screen it does not use: a plaza seen at a shallow angle is a wide, shallow
-    // band, so a fit that centres it leaves a dead strip above and another
-    // below. Measure the projected extent instead and solve for two things at
-    // once — a distance that fills the free region, and a look-at height that
-    // puts the city in the middle of it. Fitted at the city's final height, so
-    // the frame is built for the skyline that will be there in 2026 and nothing
-    // ever grows out of it.
-    const TARGET = stageW < 760 ? 0.95 : 0.93;
-    const e = BLOCK_W / 2;
-    const vTan = Math.tan((camera.fov * Math.PI) / 360);
-    for (let pass = 0; pass < 14; pass++) {
-      aimCamera();
-      camera.position.copy(camGoal);
-      camera.lookAt(lookGoal);
-      camera.updateMatrixWorld(true);
-      let wide = 0;
-      let lo = Infinity;
-      let hi = -Infinity;
-      // The corners of the block, not its centre: a building is wide, and
-      // fitting its centre lets half of it hang off the edge of the frame.
-      for (const t of list) {
-        for (const y of [0.2, t.heightAt(year) + 2.2]) {
-          for (const dx of [-e, e]) {
-            for (const dz of [-e, e]) {
-              probe.set(t.x + dx, y, t.z + dz).project(camera);
-              wide = Math.max(wide, Math.abs(probe.x - freeNdc.cx) / freeNdc.hx);
-              const ny = (probe.y - freeNdc.cy) / freeNdc.hy;
-              lo = Math.min(lo, ny);
-              hi = Math.max(hi, ny);
-            }
-          }
-        }
-      }
-      if (!Number.isFinite(lo)) break;
-      const worst = Math.max(wide, (hi - lo) / 2);
-      const mid = (hi + lo) / 2;
-      // Raising the look-at point pushes the scene down the screen, so the sign
-      // is straight: a city sitting too high wants a higher look-at.
-      shot.centre.y += mid * freeNdc.hy * shot.dist * vTan * 1.1;
-      if (worst > 0.02) shot.dist = Math.max(18, shot.dist * Math.min(1.7, Math.max(0.62, worst / TARGET)));
-      if (Math.abs(worst - TARGET) < 0.015 && Math.abs(mid) < 0.02) break;
-    }
-    camera.position.copy(pos);
-    camera.quaternion.copy(quat);
-    camera.updateMatrixWorld(true);
-  }
-
-  /*  One shot, held for the whole story.
-   *
-   *  Re-framing on every chapter meant the city jumped from one composition to
-   *  another eight times, and each jump moved every label on the screen — which
-   *  is what made names come and go as the timeline ran. Worse, a shot composed
-   *  for a chapter's own buildings would be cut off by the next chapter's, so
-   *  AT&T grew straight off the top of a phone.
-   *
-   *  So the camera is fitted once, to the whole plaza at its final height, and
-   *  then left alone. Nothing can ever grow out of frame, because the frame was
-   *  built for the finished city; every building keeps the same place on the
-   *  screen from 1983 to 2026; and the story is told by which buildings are lit
-   *  and named, not by where the camera is pointing. The city fills a frame that
-   *  was always waiting for it. */
-  function frameCity() {
-    fitTo(towers, END_YEAR, 1.04);
-    shot.azimuth = 0;
-    // Higher than a street-level shot. The one fixed frame has to hold both the
-    // empty plaza of 1983 and AT&T's finished tower, and at a shallow angle the
-    // plaza collapses to a thin band with two-thirds of the screen reserved as
-    // sky for a skyline that will not arrive for thirty years. Looking further
-    // down spreads the plaza across the frame and foreshortens the towers, so
-    // both ends of the story get a composition.
-    shot.pitch = 0.4;
-    spin = 0;
-    state.selected = null;
-    aimCamera();
-    // Take the shot, do not glide into it. There is one shot for the whole
-    // story, so the only glide there could be is the one at the start — and
-    // for as long as it lasts every label on the screen is a pixel or two out
-    // from where it will finally sit.
-    if (!state.userMoved) {
-      camera.position.copy(camGoal);
-      controls.target.copy(lookGoal);
-      camera.lookAt(lookGoal);
-      camera.updateMatrixWorld(true);
-    }
-  }
-
-  function focusTower(t) {
-    state.selected = t;
-    const h = t.heightAt(state.year);
-    shot.centre.set(t.x, h * 0.52, t.z);
-    const vFov = (camera.fov * Math.PI) / 180;
-    shot.dist = Math.max((h / 2 + 4) / Math.tan(vFov / 2), 16) * 1.36;
-    shot.azimuth = Math.atan2(t.x, t.z + 30);
-    shot.pitch = 0.17;
-    spin = 0;
-    state.userMoved = false;
-    aimCamera();
-  }
-
-  function aimCamera() {
-    lookGoal.copy(shot.centre);
-    const a = shot.azimuth + spin;
-    camGoal.set(
-      lookGoal.x + Math.sin(a) * shot.dist * Math.cos(shot.pitch),
-      Math.max(4, lookGoal.y + Math.sin(shot.pitch) * shot.dist),
-      lookGoal.z + Math.cos(a) * shot.dist * Math.cos(shot.pitch),
-    );
-  }
-
   function setChapter(i, { play = true } = {}) {
     state.chapter = Math.min(chapters.length - 1, Math.max(0, i));
     const ch = chapters[state.chapter];
     state.year = ch.yearFrom;
     state.playing = play && ch.yearTo > ch.yearFrom;
     // Orbiting holds within a chapter but does not survive one: a new chapter
-    // returns to the city shot, so a single drag in 1984 cannot leave the next
+    // returns to the shot, so a single drag in 1984 cannot leave the next
     // four decades looking at the back of a building.
     state.userMoved = false;
-    frameCity();
+    state.selected = null;
+    snapToShot();
+    applyChapter();
     onChapterChange(ch, state.chapter);
     refresh();
   }
 
   // ------------------------------------------------------------- per-frame --
   const easeOut = (t) => 1 - Math.pow(1 - t, 3);
-  const dummy = new THREE.Object3D();
-  const walkPoint = new THREE.Vector3();
+  const selSet = new Set();
 
-  // Which buildings are lit right now, recomputed only when the answer can have
-  // changed — the set is the chapter's cast, or the one building you walked up to.
-  let litKey = '';
-  let litSet = new Set();
-
-  /*  The chapter's cast: the buildings that are lit, and the buildings that are
-   *  named. It is deliberately one list and not two.
-   *
-   *  A phone has room for about six nameplates. Letting all fourteen try meant
-   *  the ones that lost were lit but nameless, and which ones lost changed as
-   *  companies were founded mid-chapter — a building going dark halfway through
-   *  a paragraph. So the cast is capped up front, by what each company spent,
-   *  and it does not change until the chapter does. */
-  function castTowers() {
-    const ch = chapters[state.chapter];
-    const room = stageW < 760 ? 6 : 99;
-    const key = `${state.chapter}|${state.selected ? state.selected.id : ''}|${room}`;
-    if (key !== litKey) {
-      litKey = key;
-      // A chapter with no cast is the prologue: nothing in the plaza is the
-      // story yet, so the plaza stays dark and the monument has the stage.
-      litSet = new Set(state.selected ? [state.selected] : ch.framed.slice()
-        // A company whose bid was blocked in this chapter is the beat of the
-        // chapter, so it keeps its place whatever it spent.
-        .sort((a, b) => (ch.ghostOwners.has(a) ? 0 : 1) - (ch.ghostOwners.has(b) ? 0 : 1)
-          || (b.total || 0) - (a.total || 0))
-        .slice(0, room));
-    }
-    return litSet;
-  }
-
-  // Lit is the cast minus anything the declutter pass could not find room to
-  // name, so a lit window always has a name over it. The cast itself is never
-  // narrowed: a building that loses its slot has to be able to win it back, and
-  // it cannot do that if losing once takes it out of the running.
   function litNow() {
-    const cast = castTowers();
-    if (!unplaceable.size) return cast;
-    const out = new Set(cast);
-    for (const t of unplaceable) out.delete(t);
-    return out;
+    if (state.selected) {
+      selSet.clear();
+      selSet.add(state.selected);
+      return selSet;
+    }
+    return litChapter;
   }
 
   function build(dt = 0) {
     const lit = litNow();
     for (const t of towers) {
-      // Fade rather than switch, so a chapter change reads as the city handing
-      // the story on rather than as a light being flicked.
+      // Fade rather than switch, so a chapter change reads as the city
+      // handing the story on rather than as a light being flicked.
       const goal = lit.has(t) ? 1 : 0;
       t.glow += (goal - t.glow) * (dt ? 1 - Math.pow(0.004, dt) : 0);
       if (Math.abs(t.glow - t.lastGlow) > 0.004 || t.lastGlow === undefined) {
@@ -1936,18 +1949,8 @@ export function createStory(root) {
           m.mat.color.copy(m.dark).lerp(m.lit, t.glow);
         }
       }
-      const alive = state.year >= t.born - 0.01;
-      t.group.visible = alive;
-      if (!alive) continue;
 
-      // A company arriving used to snap a whole plinth into the plaza in one
-      // frame, which reads as the background flickering rather than as a
-      // founding. It grows out of the ground on the same curve a storey does.
-      const birth = Math.max(0.001, easeOut(clamp01((state.year - t.born) / RISE_YEARS)));
-      t.plinth.scale.y = PLINTH_H * birth;
-      t.plinth.position.y = 0.16 + (PLINTH_H * birth) / 2;
-
-      let top = PLINTH_H * birth;
+      let top = PLINTH_H;
       for (const f of t.floors) {
         const g = Math.min(1, Math.max(0, (state.year - f.deal.year) / RISE_YEARS));
         if (g <= 0) {
@@ -1965,23 +1968,16 @@ export function createStory(root) {
           f.band.position.y = 0.16 + f.base + f.h * k - 0.045;
         }
       }
+      t.topNow = top;
       t.roof.position.y = 0.16 + top + 0.09;
+
       // Announced a year out, blocked on the year itself, gone a year after —
-      // so at any moment only the deals actually in play are in the sky.
-      t.liveGhost = null;
+      // at any moment only the deals actually in play are in the sky.
       for (const p of t.ghostParts) {
         const dy = state.year - p.deal.year;
         const rise = clamp01((dy + GHOST_BEFORE) / GHOST_BEFORE);
         const fall = clamp01(dy / GHOST_AFTER);
-        /*  Whether the bid is in play is a fact about the year, not about
-         *  whether the label fitted. Tying it to the lighting made a loop: a
-         *  plate that failed to place turned its building off, which cleared its
-         *  bid line, which made the plate smaller, which let it place, which
-         *  turned the building on — and round again, reshuffling the chapter
-         *  every few frames. The sky is still gated on being named, below; only
-         *  the caption is not. */
         const live = rise > 0 && fall < 1;
-        if (live) t.liveGhost = p;
         p.node.visible = live && lit.has(t);
         p.hit.visible = p.node.visible;
         if (live) {
@@ -1997,15 +1993,12 @@ export function createStory(root) {
         p.scar.visible = dy >= 0.85 && lit.has(t);
         if (p.scar.visible) p.scar.position.y = 0.16 + top + 0.035;
       }
-      for (const p of t.pendingParts) p.node.visible = state.year >= p.deal.year - 0.6;
+      for (const p of t.pendingParts) p.node.visible = state.year >= p.deal.year - 0.6 && lit.has(t);
       for (const b of t.beaconParts) b.mesh.visible = state.year >= b.deal.year && lit.has(t);
     }
 
-    // The monument stands until the breakup, then leaves its footprint behind.
-    // Its light goes out with it: lit while it is the subject of the story, and
-    // paving afterwards. Left glowing it was a pale slab sitting in the middle
-    // of the plaza for forty years with no name on it and no reason to be there
-    // — a grey box, which is exactly what it looked like.
+    // The monument stands until the breakup, then leaves its footprint, its
+    // light going out with it.
     const gone = Math.min(1, Math.max(0, (state.year - 1984) / 0.8));
     const slab = monument.userData.slab;
     slab.scale.y = 1.6 * (1 - gone * 0.88);
@@ -2015,8 +2008,6 @@ export function createStory(root) {
       slab.material.emissiveIntensity = 0.22 * (1 - gone);
       slab.material.color.copy(monument.userData.stone).lerp(monument.userData.paving, gone);
     }
-    // Once the city has grown past it the plaque is just something in the way.
-    monument.userData.label.visible = state.year < 1986;
   }
 
   function traffic(dt) {
@@ -2046,364 +2037,109 @@ export function createStory(root) {
     }
   }
 
-  const projected = new THREE.Vector3();
-  const worldPos = new THREE.Vector3();
-  const probe = new THREE.Vector3();
-  // Everything the label layout needs is in labels.js; this file gathers the
-  // anchors and draws the answer.
-  // Cast buildings whose nameplate could not be placed at all. They lose their
-  // lights too, so "lit" and "named" never disagree — see `litTowers`.
-  const unplaceable = new Set();
-
-  /** The narration panel, the deal feed, the deal card and the transport bar own
-   *  their corners; a label that would land on one is dropped rather than
-   *  printed over it. The panels are measured rather than guessed at — the deal
-   *  card in particular moves and resizes with its contents, and hard-coded
-   *  rectangles are exactly how labels ended up printed across it. */
-  const panelEl = root.querySelector('#story-panel');
-  /** The tallest band the narration card can occupy, measured from the bottom
-   *  of the stage — the same reservation the camera fit makes. */
-  const panelBand = () => (stageW < 860
-    ? Math.round(Math.min(stageH * 0.62, stageH * 0.36 + 132))
-    : Math.round(Math.min(stageH * 0.70, 620) + 108));
-  const chromeEls = ['#story-top', '.story-top', '#story-panel', '#story-card', '.story-bar']
-    .map((sel) => root.querySelector(sel))
-    .filter((el, i, all) => el && all.indexOf(el) === i);
-  let chromeRects = [];
-  let chromeAt = -1e9;
-  let chromeStamp = 0;
-  let chromeSig = '';
-
-  function measureChrome(now) {
-    if (now - chromeAt < 220) return;
-    chromeAt = now;
-    const base = root.getBoundingClientRect();
-    chromeRects = [];
-    for (const el of chromeEls) {
-      if (el.hidden) continue;
-      const r = el.getBoundingClientRect();
-      if (r.width < 1 || r.height < 1) continue;
-      const rect = {
-        x0: r.left - base.left - 8, y0: r.top - base.top - 8,
-        x1: r.right - base.left + 8, y1: r.bottom - base.top + 8,
-      };
-      /*  The narration card is reserved at its full extent, not measured at its
-       *  current one. It is the one piece of interface that changes size — the
-       *  chapters are different lengths — and if the labels are solved against
-       *  its actual box then every chapter with shorter prose gets a different
-       *  answer, which is the layout moving again by another route. The card is
-       *  free to be as short as its text; the labels stay out of the space it
-       *  is allowed to occupy. */
-      if (el === panelEl) rect.y0 = Math.min(rect.y0, stageH - panelBand());
-      chromeRects.push(rect);
+  // The leader is the one thing that moves during a chapter: from the plate's
+  // edge to the roof as it stands right now, with the dot taking both of its
+  // coordinates from that same projected point.
+  function setLeader(lead, box, px, py) {
+    lead.dot.setAttribute('cx', px.toFixed(1));
+    lead.dot.setAttribute('cy', py.toFixed(1));
+    lead.dot.style.display = '';
+    const dx = px - box.cx;
+    const dy = py - box.cy;
+    const k = Math.max(Math.abs(dx) / (box.w / 2 + 4), Math.abs(dy) / (box.h / 2 + 4));
+    if (k <= 1.02) {
+      lead.line.style.display = 'none';
+      return;
     }
-    const sig = chromeRects.map((r) => `${r.x0|0},${r.y0|0},${r.x1|0},${r.y1|0}`).join(';');
-    if (sig !== chromeSig) { chromeSig = sig; chromeStamp++; }
-    applyViewOffset();
+    lead.line.setAttribute('x1', (box.cx + dx / k).toFixed(1));
+    lead.line.setAttribute('y1', (box.cy + dy / k).toFixed(1));
+    lead.line.setAttribute('x2', px.toFixed(1));
+    lead.line.setAttribute('y2', py.toFixed(1));
+    lead.line.style.display = '';
   }
 
-  /** Labels are drawn centred on their anchor, so the test is box against box.
-   *  A label running off the side of the stage is dropped too — on a phone that
-   *  is most of them, and half a company name is worse than none. */
-  function inChrome(sx, sy, hw, hh) {
-    if (sx - hw < 4 || sx + hw > stageW - 4) return true;
-    if (sy - hh < 4 || sy + hh > stageH - 4) return true;
-    for (const r of chromeRects) {
-      if (sx + hw > r.x0 && sx - hw < r.x1 && sy + hh > r.y0 && sy - hh < r.y1) return true;
+  function updateLeaders() {
+    if (state.selected) {
+      // Walked up to one building: a single floating plate above its roof,
+      // placed per frame because the camera is its own shot here.
+      const t = state.selected;
+      const b = t.plateBox;
+      if (b) {
+        projectPx(t.x, 0.16 + t.topNow + 1.05, t.z, P);
+        if (!P.behind) {
+          b.cx = Math.min(Math.max(P.x, b.w / 2 + 8), stageW - b.w / 2 - 8);
+          b.cy = Math.max(chrome.topH + b.h / 2 + 8, P.y - b.h / 2 - 16);
+          t.el.style.transform = `translate(${Math.round(b.cx - b.w / 2)}px, ${Math.round(b.cy - b.h / 2)}px)`;
+        }
+        projectPx(t.x, 0.16 + t.topNow + 0.1, t.z, P);
+        if (P.behind) hideLeader(t.lead); else setLeader(t.lead, b, P.x, P.y);
+      }
+      return;
+    }
+    for (const t of towers) {
+      if (!t.plateBox) continue;
+      projectPx(t.x, 0.16 + t.topNow + 0.1, t.z, P);
+      if (P.behind) { hideLeader(t.lead); continue; }
+      setLeader(t.lead, t.plateBox, P.x, P.y);
+    }
+    if (monoBox) {
+      const show = state.year < 1984.9;
+      monoEl.classList.toggle('is-on', show);
+      if (show) {
+        const gone = clamp01((state.year - 1984) / 0.8);
+        projectPx(MONUMENT_X, 1.6 * (1 - gone * 0.88) + 0.05, MONUMENT_Z, P);
+        if (P.behind) hideLeader(monoLead); else setLeader(monoLead, monoBox, P.x, P.y);
+      } else {
+        hideLeader(monoLead);
+      }
+    }
+  }
+
+  // Storey names for the one building you have walked up to. Interactive
+  // state, not chapter state: they come and go with a click, never with the
+  // clock.
+  let floorsShownFor = null;
+
+  function overlapsChrome(x, y, w, h) {
+    for (const r of chrome.rects) {
+      if (x + w > r.x0 && x < r.x1 && y + h > r.y0 && y < r.y1) return true;
     }
     return false;
   }
 
-  /** Every label's box, measured in one pass with all of them shown.
-   *
-   *  Measuring lazily as each label appeared could not work: a hidden label is
-   *  display:none, so it reports zero and falls back to an assumed size. On a
-   *  phone that assumption was nearly twice the real box, so labels collided
-   *  against a size they never had and almost none of them ever appeared — no
-   *  amount of zooming out helped, because the camera was never the constraint.
-   *  One forced layout on open and on resize is the whole cost. */
-  let needMeasure = true;
-  let measureStamp = 0;
-  const monoSize = { lw: 0, lh: 0 };
-
-  function measureLabels() {
-    const pairs = [];
-    for (const t of towers) {
-      if (t.labelEl) pairs.push([t, t.labelEl]);
-      for (const f of t.floors) if (f.label) pairs.push([f, f.label.element]);
+  function updateFloorLabels() {
+    const sel = state.selected;
+    if (floorsShownFor && floorsShownFor !== sel) {
+      for (const f of floorsShownFor.floors) if (f.el) f.el.classList.remove('is-on');
     }
-    // The plaque too: it is only ever on screen for two years, so it is never
-    // in the document when the layout first needs to know how big it is.
-    if (monument.userData.label) pairs.push([monoSize, monument.userData.label.element]);
-    if (!pairs.length) return false;
-    /*  A label that is not on screen is not in the document either — the CSS2D
-     *  renderer only attaches an element while its object is visible. So the
-     *  labels that most needed measuring, the ones the declutter pass had not
-     *  found room for, were the ones it could never measure, and every one of
-     *  them was laid out against a 150x42 guess instead of its real box. That
-     *  guess is nearly twice the width of a real nameplate, which is why plates
-     *  collided with neighbours they did not touch, wandered half a frame to
-     *  find room that was already there, and vanished for want of space they did
-     *  not need. Attach whatever is missing, measure, put it back. */
-    const layer = labelRenderer.domElement;
-    const added = [];
-    const was = pairs.map(([, el]) => [el.style.display, el.style.position]);
-    for (const [, el] of pairs) {
-      el.style.display = '';
-      el.style.position = 'absolute';
-      if (!el.isConnected) { layer.appendChild(el); added.push(el); }
-    }
-    for (const [store, el] of pairs) {
-      if (el.offsetWidth) { store.lw = el.offsetWidth; store.lh = el.offsetHeight; }
-    }
-    if (!pairs.some(([store]) => store.lw)) {
-      for (const el of added) el.remove();
-      return false;
-    }
-    /*  A company with a failed bid grows a line in its plate for the two years
-     *  the bid is in the sky. Both sizes are measured, because the layout has to
-     *  be the same size in every year of a chapter or it is not a layout: a
-     *  plate that grows mid-chapter bumps a neighbour off the screen, and one
-     *  that shrinks lets it back on. The chapter picks which size to reserve —
-     *  reserving the tall one always would cost some other building its name in
-     *  every chapter, to hold room for a bid that is not in this one. */
-    for (const t of towers) {
-      t.lwPlain = t.lw; t.lhPlain = t.lh;
-      t.lwGhost = t.lw; t.lhGhost = t.lh;
-      if (!t.ghostParts.length || !t.labelEl.offsetWidth) continue;
-      const now = t.labelEl.innerHTML;
-      // Every bid it ever made, since any of them could be the one on screen.
-      for (const p of t.ghostParts) {
-        t.labelEl.innerHTML = t.plate + `<s>${p.caption}</s>`;
-        t.lwGhost = Math.max(t.lwGhost, t.labelEl.offsetWidth);
-        t.lhGhost = Math.max(t.lhGhost, t.labelEl.offsetHeight);
+    floorsShownFor = sel;
+    if (!sel) return;
+    let prevTop = Infinity;
+    for (const f of sel.floors) {
+      if (!f.el) {
+        f.el = document.createElement('span');
+        f.el.className = 'floor-label';
+        const nm = f.deal.target ? nameAt(f.deal.target, f.deal.year) : f.deal.title;
+        f.el.innerHTML = `<b>${nm}</b><i>${yr(f.deal.year)} · ${money(f.deal.valueB)}</i>`;
+        labelLayer.appendChild(f.el);
+        f.size = plateSize(f.el.innerHTML, 'floor-label');
       }
-      t.labelEl.innerHTML = now;
-      // The plain size may have been measured with a caption already in place.
-      t.labelEl.innerHTML = t.plate;
-      t.lwPlain = t.labelEl.offsetWidth || t.lwPlain;
-      t.lhPlain = t.labelEl.offsetHeight || t.lhPlain;
-      t.labelEl.innerHTML = now;
-    }
-    for (const el of added) el.remove();
-    pairs.forEach(([, el], i) => { el.style.display = was[i][0]; el.style.position = was[i][1]; });
-    return true;
-  }
-
-  function sizeOf(store, el, w, h) {
-    return store.lw ? store : { lw: w, lh: h };
-  }
-
-  /* ------------------------------------------------------- label layout --
-   *
-   *  Solved once per chapter, applied every frame. Everything the solver reads
-   *  is fixed for the length of a chapter — the cast, the plate sizes, the
-   *  anchors (the roof each building will have when the chapter ends) and the
-   *  far end of each leader's travel (the roof it has when the chapter starts).
-   *  The frame loop then only draws the answer and stretches the leaders down
-   *  to the roofs as they are today. */
-  let layoutKey = '';
-  const layoutAt = new Map();      // tower -> { cx, cy }
-  const layoutOut = new Set();     // towers the frame could not hold
-
-  function projectPx(x, y, z, out) {
-    probe.set(x, y, z).project(camera);
-    out.x = (probe.x * 0.5 + 0.5) * stageW;
-    out.y = (-probe.y * 0.5 + 0.5) * stageH;
-    out.behind = probe.z > 1;
-    return out;
-  }
-  const pA = { x: 0, y: 0, behind: false };
-  const pB = { x: 0, y: 0, behind: false };
-
-  function buildLayout(ch, cast) {
-    layoutAt.clear();
-    layoutOut.clear();
-
-    // Interface the labels may not touch, and the buildings they should not.
-    const chrome = chromeRects.map((r) => ({ x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 }));
-    const buildings = [];
-    const items = [];
-    const e = TOWER_W * 0.62;
-
-    for (const t of cast) {
-      // Its footprint at the chapter's end height, reserved from the first
-      // frame whether the company has been founded yet or not.
-      const top = 0.16 + t.heightAt(ch.yearTo);
-      let x0 = Infinity; let x1 = -Infinity; let y0 = Infinity; let y1 = -Infinity;
-      let ok = true;
-      for (const dx of [-e, e]) {
-        for (const dz of [-e, e]) {
-          for (const y of [0.1, top]) {
-            projectPx(t.x + dx, y, t.z + dz, pA);
-            if (pA.behind) { ok = false; break; }
-            x0 = Math.min(x0, pA.x); x1 = Math.max(x1, pA.x);
-            y0 = Math.min(y0, pA.y); y1 = Math.max(y1, pA.y);
-          }
+      let on = f.mesh.visible && f.mesh.scale.y >= f.h * 0.9;
+      if (on) {
+        projectPx(sel.x + f.dx + 0.6, 0.16 + f.base + f.h / 2, sel.z, P);
+        const x = P.x + 10;
+        const y = P.y - f.size.h / 2;
+        on = !P.behind
+          && y + f.size.h < prevTop - 2
+          && y > chrome.topH + 4
+          && x + f.size.w < stageW - 6
+          && !overlapsChrome(x, y, f.size.w, f.size.h);
+        if (on) {
+          f.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+          prevTop = y;
         }
       }
-      if (ok && Number.isFinite(x0)) buildings.push({ owner: t, x0, y0, x1, y1 });
-
-      projectPx(t.x, 0.16 + t.heightAt(ch.yearTo) + 1.4, t.z, pA);
-      if (pA.behind) { layoutOut.add(t); continue; }
-      projectPx(t.x, 0.16 + t.heightAt(ch.yearFrom) + 0.25, t.z, pB);
-      const size = plateSize(t, ch);
-      items.push({
-        id: t,
-        ax: pA.x,
-        ay: pA.y,
-        tipX: pB.behind ? undefined : pB.x,
-        tipY: pB.behind ? undefined : pB.y,
-        hw: size.lw / 2 + 7,
-        hh: size.lh / 2 + 9,
-        // Whose name survives when the frame cannot hold them all: the company
-        // whose bid was blocked in this chapter, then the biggest spenders.
-        weight: (ch.ghostOwners.has(t) ? 1e12 : 0) + (t.total || 0),
-        reach: 130 + stageW * 0.16,
-      });
-    }
-
-    // The Bell System's plaque is part of the same problem for the two years it
-    // is up, so it goes through the same solver rather than reserving a hole.
-    const mono = monument.userData.label;
-    if (mono.visible && monoSize.lw) {
-      projectPx(0, mono.position.y, MONUMENT_Z, pA);
-      if (!pA.behind) {
-        projectPx(0, 1.7, MONUMENT_Z, pB);
-        items.push({
-          id: mono,
-          ax: pA.x, ay: pA.y,
-          tipX: pB.behind ? undefined : pB.x,
-          tipY: pB.behind ? undefined : pB.y,
-          hw: monoSize.lw / 2 + 8,
-          hh: monoSize.lh / 2 + 9,
-          weight: 1e13,
-          reach: 130 + stageW * 0.16,
-        });
-      }
-    }
-
-    const { boxes, dropped } = solveLabels(items, { width: stageW, height: stageH, chrome, buildings });
-    for (const [id, box] of boxes) layoutAt.set(id, box);
-    for (const id of dropped) layoutOut.add(id);
-  }
-
-  /** The plate size this chapter reserves: with room for a blocked-bid line only
-   *  in the chapters where this company has one. */
-  function plateSize(t, ch) {
-    const ghosty = ch.ghostCaption.has(t);
-    if (!t.lwPlain) return sizeOf(t, t.labelEl, 150, 42);
-    return { lw: ghosty ? t.lwGhost : t.lwPlain, lh: ghosty ? t.lhGhost : t.lhPlain };
-  }
-
-  function placeLabels(now = performance.now()) {
-    measureChrome(now);
-    const ch = chapters[state.chapter];
-    const cast = [...castTowers()];
-    if (state.hovered && !cast.includes(state.hovered)) cast.push(state.hovered);
-
-    // Each plate's text, fixed for the chapter: the company, and the bid the
-    // chapter is about if it made one.
-    for (const t of cast) {
-      const caption = ch.ghostCaption.get(t) || '';
-      if (caption !== t.captionNow) {
-        t.captionNow = caption;
-        t.labelEl.innerHTML = t.plate + (caption ? `<s>${caption}</s>` : '');
-        t.labelEl.classList.toggle('has-ghost', !!caption);
-        needMeasure = true;
-      }
-      const focus = t === state.hovered || t === state.selected;
-      t.labelEl.classList.toggle('is-focus', focus);
-      t.label.position.set(0, 0.16 + t.heightAt(ch.yearTo) + 1.4, 0);
-    }
-
-    /*  Settle the sizes before solving, not after. The plate text changes when
-     *  the chapter does, and re-measuring was deferred to the end of the frame
-     *  — so the chapter's first layout was solved against the previous
-     *  chapter's plate sizes and the next frame re-solved it against the right
-     *  ones. Two answers, a frame apart, which is a chapter that starts by
-     *  rearranging itself. */
-    if (needMeasure && measureLabels()) { needMeasure = false; measureStamp++; }
-
-    // Re-solve only when the answer could have changed.
-    const key = `${state.chapter}|${stageW}x${stageH}|${measureStamp}|`
-      + `${state.selected ? state.selected.id : ''}|${state.hovered ? state.hovered.id : ''}|${chromeStamp}`;
-    if (key !== layoutKey) {
-      layoutKey = key;
-      root.dataset.layout = key;   // what the layout was solved for
-      buildLayout(ch, cast);
-    }
-
-    // Draw the answer. Only the leaders move, and only because the buildings do.
-    for (const t of towers) {
-      const box = cast.includes(t) ? layoutAt.get(t) : null;
-      if (!box || !t.group.visible) { t.label.visible = false; continue; }
-      t.group.getWorldPosition(worldPos);
-      worldPos.y = t.label.position.y;
-      projected.copy(worldPos).project(camera);
-      const ax = (projected.x * 0.5 + 0.5) * stageW;
-      const ay = (-projected.y * 0.5 + 0.5) * stageH;
-      t.labelEl.style.setProperty('--shift', `${Math.round(box.cx - ax)}px`);
-      t.labelEl.style.setProperty('--lift', `${Math.round(ay - box.cy)}px`);
-      projectPx(t.x, 0.16 + t.heightAt(state.year) + 0.25, t.z, pA);
-      const dx = pA.x - box.cx;
-      const dy = Math.max(8, pA.y - box.cy - plateSize(t, ch).lh / 2);
-      t.labelEl.style.setProperty('--stem-dx', `${Math.round(dx)}px`);
-      t.labelEl.style.setProperty('--stem-dy', `${Math.round(dy)}px`);
-      t.labelEl.style.setProperty('--stem-len', `${Math.round(Math.hypot(dx, dy))}px`);
-      t.labelEl.style.setProperty('--stem-ang', `${(Math.atan2(dy, dx) * 180 / Math.PI).toFixed(1)}deg`);
-      t.label.visible = true;
-    }
-
-    const mono = monument.userData.label;
-    if (mono.visible) {
-      const box = layoutAt.get(mono);
-      if (box) {
-        monument.getWorldPosition(worldPos);
-        worldPos.y += mono.position.y;
-        projected.copy(worldPos).project(camera);
-        const ax = (projected.x * 0.5 + 0.5) * stageW;
-        const ay = (-projected.y * 0.5 + 0.5) * stageH;
-        mono.element.style.setProperty('--shift', `${Math.round(box.cx - ax)}px`);
-        mono.element.style.setProperty('--lift', `${Math.round(ay - box.cy)}px`);
-        projectPx(0, 1.7, MONUMENT_Z, pA);
-        const dx = pA.x - box.cx;
-        const dy = Math.max(8, pA.y - box.cy - monoSize.lh / 2);
-        mono.element.style.setProperty('--stem-dx', `${Math.round(dx)}px`);
-        mono.element.style.setProperty('--stem-dy', `${Math.round(dy)}px`);
-        mono.element.style.setProperty('--stem-len', `${Math.round(Math.hypot(dx, dy))}px`);
-        mono.element.style.setProperty('--stem-ang', `${(Math.atan2(dy, dx) * 180 / Math.PI).toFixed(1)}deg`);
-      }
-    }
-
-    // Lit and named stay the same set: a building the frame could not name goes
-    // dark with the rest.
-    for (const t of cast) {
-      if (layoutOut.has(t)) unplaceable.add(t); else unplaceable.delete(t);
-    }
-
-    // Storey names, for the building you have walked up to. These come and go
-    // with a click rather than with the clock, so they are placed as they are
-    // asked for, against everything already on the screen.
-    const taken = [...layoutAt.values()].map((b) => b);
-    for (const t of towers) {
-      const on = t === state.selected && t.group.visible;
-      for (const f of t.floors) {
-        if (!on || !f.mesh.visible || f.mesh.scale.y < f.h * 0.9) { f.label.visible = false; continue; }
-        worldPos.set(t.x + f.label.position.x, f.label.position.y, t.z + f.label.position.z);
-        projected.copy(worldPos).project(camera);
-        if (projected.z > 1) { f.label.visible = false; continue; }
-        const size = sizeOf(f, f.label.element, 150, 36);
-        const cx = (projected.x * 0.5 + 0.5) * stageW + size.lw / 2 + 4;
-        const cy = (-projected.y * 0.5 + 0.5) * stageH;
-        const hw = size.lw / 2 + 5;
-        const hh = size.lh / 2 + 5;
-        const clear = cx - hw > 4 && cx + hw < stageW - 4 && cy - hh > 4 && cy + hh < stageH - 4
-          && !inChrome(cx, cy, hw, hh)
-          && !taken.some((b) => Math.abs(b.cx - cx) < hw + 90 && Math.abs(b.cy - cy) < hh + 30);
-        f.label.visible = clear;
-        if (clear) taken.push({ cx, cy });
-      }
+      f.el.classList.toggle('is-on', on);
     }
   }
 
@@ -2425,38 +2161,33 @@ export function createStory(root) {
     }
 
     if (!state.userMoved) {
-      // No drift. A slow orbit looks alive standing still, but it moves every
-      // label on the screen every frame, and a label near a neighbour crosses
-      // and re-crosses it — which reads as names flickering on and off rather
-      // than as a camera moving. A still frame is worth more than a live one.
-      aimCamera();
-      // Snap the last fraction. An asymptote never arrives, and while it is
-      // arriving every label on the screen is a pixel out from where it was.
-      if (camera.position.distanceToSquared(camGoal) < 0.06) {
-        camera.position.copy(camGoal);
-        controls.target.copy(lookGoal);
-      } else {
-        camera.position.lerp(camGoal, 1 - Math.pow(0.002, dt));
-        controls.target.lerp(lookGoal, 1 - Math.pow(0.002, dt));
-      }
+      // Hold the shot exactly. No drift, no easing: a camera that is still is
+      // a layout that is still.
+      const g = state.selected ? focusGoal : shot;
+      camera.position.copy(g.pos);
+      controls.target.copy(g.target);
+      camera.lookAt(g.target);
+    } else {
+      controls.update();
     }
-    controls.update();
+
     build(dt);
     traffic(dt);
-    placeLabels();
+    updateLeaders();
+    updateFloorLabels();
+
     ao.uProjInv.value.copy(camera.projectionMatrixInverse);
     renderer.setRenderTarget(sceneTarget);
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);
     renderer.render(resolveScene, resolveCam);
-    labelRenderer.render(scene, camera);
-    if (needMeasure && measureLabels()) { needMeasure = false; measureStamp++; }
   }
 
   function refresh() {
     build();
     traffic(0);
-    placeLabels();
+    updateLeaders();
+    updateFloorLabels();
     onYear(state.year);
   }
 
@@ -2492,129 +2223,135 @@ export function createStory(root) {
     } : undefined,
   });
 
+  function applySelection(t) {
+    for (const o of towers) {
+      if (o === t) continue;
+      o.plateBox = null;
+      o.el.classList.remove('is-on', 'is-focus');
+      hideLeader(o.lead);
+    }
+    monoEl.classList.remove('is-on');
+    hideLeader(monoLead);
+    if (!t) return;
+    const L = layouts[state.chapter];
+    const inf = L && L.info.get(t.id);
+    const html = inf ? inf.html : `<b>${t.name.replace(/\s*\(.*\)$/, '')}</b>`;
+    if (t.htmlNow !== html) { t.htmlNow = html; t.el.innerHTML = html; }
+    t.el.classList.toggle('has-ghost', !!(inf && inf.caption));
+    const size = inf ? inf.size : plateSize(html);
+    t.plateBox = { cx: stageW / 2, cy: chrome.topH + size.h, w: size.w, h: size.h };
+    t.el.classList.add('is-on', 'is-focus');
+  }
+
+  function focusTower(t) {
+    state.selected = t;
+    state.userMoved = false;
+    applySelection(t);
+    const h = Math.max(2.2, t.heightAt(state.year));
+    const vTan = Math.tan((camera.fov * Math.PI) / 360);
+    focusGoal.target.set(t.x, h * 0.52, t.z);
+    const dist = Math.max((h / 2 + 3.5) / vTan, 15) * 1.4;
+    const a = Math.atan2(t.x, t.z + 30);
+    const pitch = 0.2;
+    focusGoal.pos.set(
+      t.x + Math.sin(a) * Math.cos(pitch) * dist,
+      Math.max(3, focusGoal.target.y + Math.sin(pitch) * dist),
+      t.z + Math.cos(a) * Math.cos(pitch) * dist,
+    );
+    camera.position.copy(focusGoal.pos);
+    controls.target.copy(focusGoal.target);
+    camera.lookAt(focusGoal.target);
+    camera.updateMatrixWorld(true);
+  }
+
   renderer.domElement.addEventListener('pointermove', (e) => {
     const found = pick(e);
-    state.hovered = found?.tower || null;
+    const t = found?.tower || null;
+    if (t !== state.hovered) {
+      if (state.hovered?.el) {
+        state.hovered.el.classList.toggle('is-focus', state.hovered === state.selected);
+      }
+      state.hovered = t;
+      if (t?.el && t.plateBox) t.el.classList.add('is-focus');
+    }
     renderer.domElement.style.cursor = found ? 'pointer' : 'grab';
     onHover(describe(found), e);
   });
   renderer.domElement.addEventListener('pointerleave', () => { state.hovered = null; onHover(null); });
 
-  /*  Taking the camera means dragging it, not touching it. Any pointerdown used
-   *  to count, so on a phone — where a tap is how you interact with anything at
-   *  all — the first touch froze the framing for the rest of the story, and
-   *  every later chapter kept a shot composed for an earlier one while the
-   *  buildings grew off the top of the screen. A drag past a few pixels is the
-   *  gesture that actually means "I want to look somewhere else". */
+  /* Taking the camera means dragging it, not touching it. On a phone a tap is
+   * how you interact with anything at all, so only a drag past a few pixels —
+   * or a pinch, or the wheel — counts as "I want to look somewhere else". */
   let dragFrom = null;
+  let squelchClick = false;
+  let pointersDown = 0;
   renderer.domElement.addEventListener('pointerdown', (e) => {
+    pointersDown++;
+    if (pointersDown > 1) { state.userMoved = true; squelchClick = true; }
     dragFrom = { x: e.clientX, y: e.clientY };
+    squelchClick = pointersDown > 1;
   });
   renderer.domElement.addEventListener('pointermove', (e) => {
     if (!dragFrom) return;
     if (Math.abs(e.clientX - dragFrom.x) + Math.abs(e.clientY - dragFrom.y) > 8) {
       state.userMoved = true;
+      squelchClick = true;
       dragFrom = null;
     }
   });
-  addEventListener('pointerup', () => { dragFrom = null; });
+  addEventListener('pointerup', () => { pointersDown = Math.max(0, pointersDown - 1); dragFrom = null; });
+  addEventListener('pointercancel', () => { pointersDown = Math.max(0, pointersDown - 1); dragFrom = null; });
   renderer.domElement.addEventListener('wheel', () => { state.userMoved = true; }, { passive: true });
+
   renderer.domElement.addEventListener('click', (e) => {
+    if (squelchClick) { squelchClick = false; return; }
     const found = pick(e);
-    if (!found) { state.selected = null; frameCity(); onPick(null, e); return; }
+    if (!found) {
+      if (state.selected) {
+        state.selected = null;
+        applyChapter();
+        if (!state.userMoved) snapToShot();
+      }
+      onPick(null, e);
+      return;
+    }
     if (found.tower) focusTower(found.tower);
     onPick(describe(found), e);
   });
 
-  // -------------------------------------------------------------- resize --
-  // The narration panel owns part of the screen, so the frustum's centre is
-  // pushed away from it and the city composes into what is left. On a desktop
-  // the panel sits beside the city, so that push is sideways; on a phone it is
-  // underneath, so the push is upward instead. Cheaper and steadier than moving
-  // the camera, which would swing the whole scene whenever the panel resized —
-  // and the panel does resize, since every chapter's text is a different length.
-  function applyViewOffset() {
-    const w = stageW;
-    const h = stageH;
-    const panel = root.querySelector('#story-panel');
-    const box = panel && !panel.hidden ? panel.getBoundingClientRect() : null;
-    // Which way to push is decided by the panel's own shape, not the viewport's:
-    // a card spanning most of the width sits under the city and pushes it up, a
-    // narrow one sits beside it and pushes it sideways. That way a phone turned
-    // on its side gets the right answer without a second breakpoint to keep in
-    // step with the stylesheet.
-    // The offset must equal the edge the card occupies, not a fraction of the
-    // card's size. Shifting the frustum by `pad` puts the scene's centre at
-    // (size + pad) / 2, so pad has to be the card's far edge for the scene to
-    // land centred in what is left. A fraction of the width left the centre too
-    // far over, and buildings sat behind the card where their labels were then
-    // dropped for overprinting it — which is how a blocked deal went unnamed
-    // while the camera believed it was framing the building.
-    const base = root.getBoundingClientRect();
-    const band = box ? box.width > w * 0.6 : false;
-    const padX = box && !band
-      ? Math.round(Math.max(0, Math.min(w * 0.52, box.right - base.left + 18)))
-      : 0;
-    /*  The band the card sits in is a constant, not the card's own height.
-     *  Measuring the card meant eight chapters of different-length prose gave
-     *  eight different framings — the zoom moving as the story ran. Fixing the
-     *  card's height fixed that and left a lot of empty card. So the fit
-     *  reserves the tallest band a card can occupy and the card is free to be
-     *  as short as its text: the city never comes below that line, and a short
-     *  chapter simply leaves a gap under its own words. */
-    const padY = band ? panelBand() : 0;
-    if (padX === lastPad.x && padY === lastPad.y && w === lastPad.w && h === lastPad.h) return;
-    const refit = Math.abs(padY - lastPad.y) > 12 || Math.abs(padX - lastPad.x) > 12
-      || w !== lastPad.w || h !== lastPad.h;
-    lastPad = { x: padX, y: padY, w, h };
-    camera.aspect = (w + padX) / (h + padY);
-    if (padX || padY) camera.setViewOffset(w + padX, h + padY, 0, padY, w, h);
-    else camera.clearViewOffset();
-    camera.updateProjectionMatrix();
-    ao.uProjInv.value.copy(camera.projectionMatrixInverse);
-    // Same region, in NDC, for the fit to aim at. The top of it is held back by
-    // one nameplate: a building's name stands above its roof, so a fit that puts
-    // the roof at the top of the frame has, by construction, put the name off
-    // the screen — which is how the tallest building in the city, the one the
-    // whole chart is about, was the one that lost its label on a phone.
-    const m = (2 * LABEL_MARGIN) / w;
-    const left = (padX ? (2 * padX) / w - 1 : -1) + m;
-    const right = 1 - m;
-    const bottom = padY ? 1 - (2 * (h - padY)) / h : -1;
-    const top = 1 - (2 * LABEL_HEADROOM()) / h;
-    freeNdc.cx = (left + right) / 2;
-    freeNdc.hx = Math.max(0.12, (right - left) / 2);
-    freeNdc.cy = (bottom + top) / 2;
-    freeNdc.hy = Math.max(0.12, (top - bottom) / 2);
-    if (refit && !state.userMoved && chapters[state.chapter]) frameCity();
-  }
-
+  // ---------------------------------------------------------------- resize --
   function resize() {
-    const w = stage.clientWidth || innerWidth;
-    const h = stage.clientHeight || innerHeight;
-    stageW = w; stageH = h;
-    // The narration panel owns the left of the screen, so push the frustum's
-    // centre right by half its width and the city composes into what is left.
-    // Cheaper and steadier than moving the camera, which would swing the whole
-    // scene every time the panel resized.
-    applyViewOffset();
-    renderer.setSize(w, h);
+    stageW = stage.clientWidth || innerWidth;
+    stageH = stage.clientHeight || innerHeight;
+    applyChrome();
+    renderer.setSize(stageW, stageH);
     const buf = renderer.getDrawingBufferSize(new THREE.Vector2());
     sceneTarget.setSize(buf.x, buf.y);
     ao.uResolution.value.copy(buf);
     ao.uProjScale.value = 0.5 * buf.y * camera.projectionMatrix.elements[5];
     ao.uProjInv.value.copy(camera.projectionMatrixInverse);
-    labelRenderer.setSize(w, h);
-    // Media queries change the label type sizes, so the boxes need re-reading.
-    for (const t of towers) {
-      t.lw = 0;
-      for (const f of t.floors) f.lw = 0;
-      for (const p of t.ghostParts) p.lw = 0;
+    leaderSvg.setAttribute('width', stageW);
+    leaderSvg.setAttribute('height', stageH);
+
+    // Refit and re-solve everything against the new stage — the only event,
+    // besides opening, that is allowed to move the shot or the plates. If the
+    // reader has taken the camera somewhere, leave it with them; the solved
+    // layouts wait for the shot they were made for.
+    const keep = state.userMoved || !!state.selected;
+    const pos = camera.position.clone();
+    const quat = camera.quaternion.clone();
+    const tgt = controls.target.clone();
+    fitShot();
+    solveChapters();
+    if (keep) {
+      camera.position.copy(pos);
+      camera.quaternion.copy(quat);
+      controls.target.copy(tgt);
+      camera.updateMatrixWorld(true);
     }
-    needMeasure = true;
-    // A resize changes the free area, so the shot has to be recomputed — unless
-    // the reader has taken the camera somewhere themselves.
-    if (!state.userMoved && chapters[state.chapter]) frameCity();
+    if (state.selected) applySelection(state.selected);
+    else applyChapter();
+    refresh();
   }
 
   // --------------------------------------------------------------- hooks --
@@ -2624,7 +2361,7 @@ export function createStory(root) {
   let onHover = () => {};
   let onPick = () => {};
 
-  return {
+  const api = {
     chapters,
     state,
     towers,
@@ -2645,12 +2382,42 @@ export function createStory(root) {
       if (idx >= 0 && idx !== state.chapter) {
         state.chapter = idx;
         state.userMoved = false;
-        frameCity();
+        state.selected = null;
+        snapToShot();
+        applyChapter();
         onChapterChange(chapters[idx], idx);
       }
       refresh();
     },
-    resetView() { state.userMoved = false; frameCity(); },
+    resetView() {
+      state.userMoved = false;
+      state.selected = null;
+      applyChapter();
+      snapToShot();
+    },
+    /** One chapter's solved arrangement — for the QA harnesses. */
+    layout(i = state.chapter) {
+      const L = layouts[i];
+      if (!L) return null;
+      const out = [];
+      for (const [id, inf] of L.info) {
+        const box = L.boxes.get(id) || null;
+        out.push({ id, ax: inf.ax, ay: inf.ay, w: inf.size.w, h: inf.size.h, box });
+      }
+      return out;
+    },
+    /** What the story believes right now — for the QA harnesses. */
+    probe() {
+      return {
+        chapter: state.chapter,
+        year: +state.year.toFixed(3),
+        camera: camera.position.toArray().map((v) => +v.toFixed(4)),
+        target: controls.target.toArray().map((v) => +v.toFixed(4)),
+        lit: [...litChapter].map((t) => t.id).sort(),
+        selected: state.selected ? state.selected.id : null,
+        chrome: { ...chrome, rects: chrome.rects, free: chrome.free },
+      };
+    },
     dispose() {
       running = false;
       controls.dispose();
@@ -2670,4 +2437,7 @@ export function createStory(root) {
       else if (name === 'pick') onPick = fn;
     },
   };
+
+  if (typeof window !== 'undefined') window.__STORY = api;
+  return api;
 }
