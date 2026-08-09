@@ -57,8 +57,9 @@ const TOWER_W = 3.0;
 const GRID_COLS = 4;
 // Block pitch: building + pavement + street. Generous, because the labels need
 // somewhere to stand as much as the buildings do — shoulder to shoulder, a
-// nameplate could not sit over its own roof without landing on its neighbour's.
-const GRID_STEP = 14.4;
+// nameplate could not sit over its own roof without landing on its neighbour's,
+// and a nameplate standing below its building needs open plaza to stand on.
+const GRID_STEP = 16;
 const FAB_BLOCKS = 8;        // how far the street grid and its blocks run out
 const BLOCK_W = 7.6;         // pavement slab around each building
 const ROAD_W = 2.8;
@@ -1244,11 +1245,13 @@ export function createStory(root) {
   const WIN_H = 0.62;             // world units per window row
 
   /* A city where every window is lit has no subject. Only the chapter's cast
-   * keeps its lights on; everything else stands dark with the surrounding
-   * fabric — walls as well as windows, because a pale stone building with its
-   * lights off still reads as the brightest thing on the plaza. */
+   * burns bright; everyone else drops to a low glimmer — walls dimmed toward
+   * the night, a scatter of faint windows. Not to black: a building that goes
+   * fully dark on a dark plaza reads as a building that was torn down, and
+   * nothing here is ever torn down. The story is told by where the light is,
+   * not by what exists. */
   const LIT_ON = 3.2;
-  const LIT_OFF = 0.04;
+  const LIT_OFF = 0.42;
   const NIGHT_TONE = new THREE.Color(0x2b3441);
 
   function collectMaterials(group) {
@@ -1440,7 +1443,7 @@ export function createStory(root) {
       t.mats.push({
         mat: o,
         lit: o.color.clone(),
-        dark: o.color.clone().multiplyScalar(0.34).lerp(NIGHT_TONE, 0.45),
+        dark: o.color.clone().multiplyScalar(0.58).lerp(NIGHT_TONE, 0.28),
         glow: o.emissiveIntensity,
       });
     }
@@ -1770,10 +1773,10 @@ export function createStory(root) {
   let litChapter = new Set();
 
   function pickCast(ch) {
-    // A phone has room for about six nameplates. The cast is capped up front
-    // — the company whose bid the chapter is about first, then the biggest
-    // spenders — and does not change until the chapter does.
-    const room = chrome.side ? 99 : 6;
+    // A phone has room for about seven nameplates. The cast is capped up
+    // front — the company whose bid the chapter is about first, then the
+    // biggest spenders — and does not change until the chapter does.
+    const room = chrome.side ? 99 : 7;
     return ch.framed.slice()
       .sort((a, b) => (ch.ghostOwners.has(a) ? 0 : 1) - (ch.ghostOwners.has(b) ? 0 : 1)
         || (b.total || 0) - (a.total || 0))
