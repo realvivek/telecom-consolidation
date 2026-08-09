@@ -26,12 +26,13 @@
  *  makes it stop — the fix is not to recompute it.
  */
 
-/** Where a box may sit relative to its anchor: eight directions, four
+/** Where a box may sit relative to its anchor: eight directions, five
  *  distances, nearest first, with above preferred to beside and beside to
- *  below. `r` counts box-widths out. */
+ *  below. `r` counts box-widths out — the far rings are what let a plate
+ *  stand clear of a short building and reach it with a stem. */
 export const SLOTS = (() => {
   const out = [];
-  for (let r = 1; r <= 4; r++) {
+  for (let r = 1; r <= 5; r++) {
     for (const [ux, uy] of [[0, -1], [-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1], [0, 1]]) {
       out.push({ ux, uy, r, near: r + (uy > 0 ? 0.7 : uy === 0 ? 0.3 : 0) + Math.abs(ux) * 0.1 });
     }
@@ -70,14 +71,19 @@ const W_OVERLAP_AREA = 0.6; // and per px² of it, so deeper overlaps cost more
 const W_CHROME = 4000;
 const W_OFF = 6000;
 const W_BUILDING = 900;
+// Covering your own building is cheaper than covering someone else's — the
+// name plainly belongs to it — but it still hides the very thing it names, so
+// the plate should stand off it with a stem whenever the frame has the room.
+const W_OWN = 650;
 const W_CROSS = 2600;
 const W_THROUGH = 2200;
 const W_TRAVEL = 1.0;      // per pixel from the anchor
 
-/** The rect a slot puts an item's box in. */
+/** The rect a slot puts an item's box in. The 16px pad is the minimum stem:
+ *  a plate that touches the thing it names has no visible leader at all. */
 function rectAt(item, slot) {
-  const cx = item.ax + slot.ux * (item.hw + 12) * slot.r;
-  const cy = item.ay + slot.uy * (item.hh + 12) * slot.r;
+  const cx = item.ax + slot.ux * (item.hw + 16) * slot.r;
+  const cy = item.ay + slot.uy * (item.hh + 16) * slot.r;
   return { cx, cy, x0: cx - item.hw, x1: cx + item.hw, y0: cy - item.hh, y1: cy + item.hh };
 }
 
@@ -101,7 +107,9 @@ function costOf(i, items, boxes, env) {
   let c = 0;
   if (box.x0 < 4 || box.x1 > env.width - 4 || box.y0 < 4 || box.y1 > env.height - 4) c += W_OFF;
   for (const r of env.chrome) if (overlap(box, r)) c += W_CHROME;
-  for (const r of env.buildings) if (r.owner !== item.id && overlap(box, r)) c += W_BUILDING;
+  for (const r of env.buildings) {
+    if (overlap(box, r)) c += r.owner === item.id ? W_OWN : W_BUILDING;
+  }
   c += Math.hypot(box.cx - item.ax, box.cy - item.ay) * W_TRAVEL;
 
   const mine = linesFor(item, box);
