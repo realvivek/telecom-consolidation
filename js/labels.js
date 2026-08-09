@@ -62,9 +62,11 @@ function throughRect(s, r) {
 }
 
 // What each kind of fault costs. Overlaps and interface collisions are faults
-// the arrangement must not end with; crossings and covered buildings are things
-// it should trade several pixels of travel to avoid.
-const W_OVERLAP = 40;      // per 1000px² of box-on-box
+// the arrangement must not end with — they are priced so that no amount of
+// saved travel can make one worth keeping; crossings and covered buildings are
+// things it should trade several pixels of travel to avoid.
+const W_OVERLAP = 4000;    // flat, per overlapping pair
+const W_OVERLAP_AREA = 0.6; // and per px² of it, so deeper overlaps cost more
 const W_CHROME = 4000;
 const W_OFF = 6000;
 const W_BUILDING = 900;
@@ -105,7 +107,8 @@ function costOf(i, items, boxes, env) {
   const mine = linesFor(item, box);
   for (let j = 0; j < items.length; j++) {
     if (j === i || !boxes[j]) continue;
-    c += (overlap(box, boxes[j]) / 1000) * W_OVERLAP;
+    const ov = overlap(box, boxes[j]);
+    if (ov > 1) c += W_OVERLAP + ov * W_OVERLAP_AREA;
     const theirs = linesFor(items[j], boxes[j]);
     for (const a of mine) {
       for (const b of theirs) if (crosses(a, b)) c += W_CROSS;
@@ -118,14 +121,26 @@ function costOf(i, items, boxes, env) {
 }
 
 /** Faults that must not survive: an arrangement still carrying one of these for
- *  a given label means that label cannot be drawn. */
+ *  a given label means that label cannot be drawn. Boxes may not overlap each
+ *  other, the interface, or the frame's edge — and leaders may not cross each
+ *  other or run through another label's box. The leaders checked are the two
+ *  that bracket everything the chapter will draw (see `linesFor`), so an
+ *  arrangement that passes here stays clean for the whole chapter. */
 function hardFault(i, items, boxes, env) {
   const box = boxes[i];
   if (!box) return true;
   if (box.x0 < 4 || box.x1 > env.width - 4 || box.y0 < 4 || box.y1 > env.height - 4) return true;
   for (const r of env.chrome) if (overlap(box, r)) return true;
+  const mine = linesFor(items[i], box);
   for (let j = 0; j < items.length; j++) {
-    if (j !== i && boxes[j] && overlap(box, boxes[j]) > 1) return true;
+    if (j === i || !boxes[j]) continue;
+    if (overlap(box, boxes[j]) > 1) return true;
+    const theirs = linesFor(items[j], boxes[j]);
+    for (const a of mine) {
+      for (const b of theirs) if (crosses(a, b)) return true;
+      if (throughRect(a, boxes[j])) return true;
+    }
+    for (const b of theirs) if (throughRect(b, box)) return true;
   }
   return false;
 }
@@ -187,12 +202,52 @@ export function solveLabels(items, env) {
     if (!moved) break;
   }
 
+  // Repair before giving anything up: a label still carrying a hard fault
+  // tries every slot it has for one that carries none, taking the cheapest.
+  // Repeated, because clearing one label can clear — or make room for —
+  // another. The improvement loop above minimises cost and can happily park
+  // in a minimum that still holds a fault; this pass cares about nothing
+  // except getting to zero faults.
+  for (let pass = 0; pass < 4; pass++) {
+    let faults = 0;
+    let moved = false;
+    for (const i of order) {
+      if (!boxes[i] || !hardFault(i, items, boxes, env)) continue;
+      faults++;
+      const was = boxes[i];
+      let best = null;
+      let bestCost = Infinity;
+      for (const b of options[i]) {
+        boxes[i] = b;
+        if (hardFault(i, items, boxes, env)) continue;
+        const c = costOf(i, items, boxes, env);
+        if (c < bestCost) { bestCost = c; best = b; }
+      }
+      if (best) { boxes[i] = best; moved = true; faults--; } else boxes[i] = was;
+    }
+    if (!faults || !moved) break;
+  }
+
   // Anything still carrying a hard fault cannot be drawn. Give up the lightest
-  // first and re-check, so the biggest company is the last to lose its name.
+  // first and re-check, so the biggest company is the last to lose its name —
+  // and after every loss, let the survivors try to repair again before anyone
+  // else is given up.
   const dropped = new Set();
   const byWeight = items.map((_, i) => i).sort((a, b) => items[a].weight - items[b].weight);
   for (const i of byWeight) {
-    if (boxes[i] && hardFault(i, items, boxes, env)) { boxes[i] = null; dropped.add(items[i].id); }
+    if (boxes[i] && hardFault(i, items, boxes, env)) {
+      let best = null;
+      let bestCost = Infinity;
+      for (const b of options[i]) {
+        boxes[i] = b;
+        if (hardFault(i, items, boxes, env)) continue;
+        const c = costOf(i, items, boxes, env);
+        if (c < bestCost) { bestCost = c; best = b; }
+      }
+      if (best) { boxes[i] = best; continue; }
+      boxes[i] = null;
+      dropped.add(items[i].id);
+    }
   }
 
   const out = new Map();
