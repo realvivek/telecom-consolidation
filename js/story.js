@@ -1831,12 +1831,17 @@ export function createStory(root) {
           ay,
           tipX: P.behind ? undefined : P.x,
           tipY: P.behind ? undefined : P.y,
-          hw: size.w / 2 + 6,
-          hh: size.h / 2 + 6,
+          hw: size.w / 2 + 8,
+          hh: size.h / 2 + 8,
+          // How far the building itself reaches from the anchor, so a plate
+          // placed beside it clears the wall and one placed below it clears
+          // the base — with a whole stem's length to spare.
+          avoidX: rect ? Math.max(ax - rect.x0, rect.x1 - ax) : 0,
+          avoidY: rect ? Math.max(0, rect.y1 - ay) : 0,
           weight: (ch.ghostOwners.has(t) ? 1e12 : 0) + (t.total || 0) + 1,
-          reach: (chrome.side ? 250 : 175) + size.w / 2,
+          reach: (chrome.side ? 280 : 195) + size.w / 2,
         });
-        info.set(t.id, { t, html, size, caption, ax, ay });
+        info.set(t.id, { t, html, size, caption, ax, ay, rect });
       }
       // The Bell System's plaque is part of the same problem while it stands.
       if (ch.yearFrom < 1986) {
@@ -2405,7 +2410,7 @@ export function createStory(root) {
       const out = [];
       for (const [id, inf] of L.info) {
         const box = L.boxes.get(id) || null;
-        out.push({ id, ax: inf.ax, ay: inf.ay, w: inf.size.w, h: inf.size.h, box });
+        out.push({ id, ax: inf.ax, ay: inf.ay, w: inf.size.w, h: inf.size.h, box, rect: inf.rect || null });
       }
       return out;
     },
