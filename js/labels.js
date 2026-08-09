@@ -74,16 +74,24 @@ const W_BUILDING = 900;
 // Covering your own building is cheaper than covering someone else's — the
 // name plainly belongs to it — but it still hides the very thing it names, so
 // the plate should stand off it with a stem whenever the frame has the room.
-const W_OWN = 650;
+const W_OWN = 800;
 const W_CROSS = 2600;
 const W_THROUGH = 2200;
 const W_TRAVEL = 1.0;      // per pixel from the anchor
 
-/** The rect a slot puts an item's box in. The 16px pad is the minimum stem:
- *  a plate that touches the thing it names has no visible leader at all. */
+/** The rect a slot puts an item's box in. The 16px-per-ring pad is the
+ *  minimum stem: a plate that touches the thing it names has no visible
+ *  leader at all. `avoidX`/`avoidY` are the half-width and downward extent of
+ *  the thing being named, in pixels from the anchor — a plate beside a
+ *  building must clear its wall, not just its centre line, and a plate below
+ *  it must stand under its base, so the offsets are measured from the
+ *  building's edge rather than from the anchor point. Upward needs no
+ *  clearance: the anchor already sits above the roof. */
 function rectAt(item, slot) {
-  const cx = item.ax + slot.ux * (item.hw + 16) * slot.r;
-  const cy = item.ay + slot.uy * (item.hh + 16) * slot.r;
+  const gx = slot.ux !== 0 ? (item.avoidX || 0) : 0;
+  const gy = slot.uy > 0 ? (item.avoidY || 0) : 0;
+  const cx = item.ax + slot.ux * (item.hw + gx + 16 * slot.r);
+  const cy = item.ay + slot.uy * (item.hh + gy + 16 * slot.r);
   return { cx, cy, x0: cx - item.hw, x1: cx + item.hw, y0: cy - item.hh, y1: cy + item.hh };
 }
 

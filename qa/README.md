@@ -23,3 +23,6 @@ The invariants, from the hard requirements:
 - Lit and named are the same set.
 - No plate moves within a chapter; the camera shot is byte-identical in
   every chapter.
+
+Also:
+    node scan.mjs        # plate-to-own-building closeness + minimum stem length
