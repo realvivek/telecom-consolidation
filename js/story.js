@@ -1772,6 +1772,26 @@ export function createStory(root) {
   let layouts = [];
   let litChapter = new Set();
 
+  // Editorial placement calls, chapter by chapter — where a plate reads best
+  // against this particular skyline: below a short building whose sky is busy
+  // with a blocked bid's outline, above a building hemmed in by neighbours,
+  // beside one with open plaza next door. Hints, not law: the solver may
+  // defy one rather than cover a neighbour, collide, or cross a leader.
+  const PLATE_HINTS = {
+    reassembly: { echostar: { uy: 1 } },
+    // T-Mobile's plate belongs over its roof; that sky only opens up if
+    // Verizon's plate steps aside and Zayo's gets out of it entirely, and
+    // Zayo's way down is only clear once Comcast's wide bid-caption plate
+    // leans left. One reading decision, four plates.
+    wireless: {
+      voicestream: { uy: -1 },
+      bellatlantic: { ux: -1 },
+      comcast: { ux: -1, uy: 1 },
+      zayo: { uy: 1 },
+    },
+    cable: { altice: { uy: 1 }, charter: { uy: 1 }, comcast: { ux: 1 } },
+  };
+
   function pickCast(ch) {
     // A phone has room for about seven nameplates. The cast is capped up
     // front — the company whose bid the chapter is about first, then the
@@ -1838,6 +1858,7 @@ export function createStory(root) {
           // the base — with a whole stem's length to spare.
           avoidX: rect ? Math.max(ax - rect.x0, rect.x1 - ax) : 0,
           avoidY: rect ? Math.max(0, rect.y1 - ay) : 0,
+          prefer: (PLATE_HINTS[ch.id] || {})[t.id] || null,
           weight: (ch.ghostOwners.has(t) ? 1e12 : 0) + (t.total || 0) + 1,
           reach: (chrome.side ? 280 : 195) + size.w / 2,
         });
@@ -1863,7 +1884,7 @@ export function createStory(root) {
       const { boxes } = solveLabels(items, {
         width: stageW, height: stageH, chrome: chrome.rects, buildings,
       });
-      return { boxes, info };
+      return { boxes, info, items, buildings };
     });
   }
 
@@ -2412,6 +2433,8 @@ export function createStory(root) {
         const box = L.boxes.get(id) || null;
         out.push({ id, ax: inf.ax, ay: inf.ay, w: inf.size.w, h: inf.size.h, box, rect: inf.rect || null });
       }
+      out.items = L.items;
+      out.buildings = L.buildings;
       return out;
     },
     /** What the story believes right now — for the QA harnesses. */

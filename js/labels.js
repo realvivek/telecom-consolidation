@@ -33,7 +33,12 @@
 export const SLOTS = (() => {
   const out = [];
   for (let r = 1; r <= 5; r++) {
-    for (const [ux, uy] of [[0, -1], [-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1], [0, 1]]) {
+    // The half-columns (ux ±0.5) sit between "directly above/below" and the
+    // full diagonals. Plates are wide and anchors stand close, so the exact
+    // columns often miss a clean fit by a handful of pixels; the half-step is
+    // what turns that near-miss into a placement with a near-vertical stem.
+    for (const [ux, uy] of [[0, -1], [-0.5, -1], [0.5, -1], [-1, -1], [1, -1],
+      [-1, 0], [1, 0], [-1, 1], [1, 1], [-0.5, 1], [0.5, 1], [0, 1]]) {
       out.push({ ux, uy, r, near: r + (uy > 0 ? 0.7 : uy === 0 ? 0.3 : 0) + Math.abs(ux) * 0.1 });
     }
   }
@@ -75,9 +80,21 @@ const W_BUILDING = 900;
 // name plainly belongs to it — but it still hides the very thing it names, so
 // the plate should stand off it with a stem whenever the frame has the room.
 const W_OWN = 800;
+// A leader that runs across the face of another building ties the name to the
+// wrong tower for anyone reading quickly. Priced per building crossed, below
+// the leader-crossing faults but well above a ring or two of extra travel.
+const W_LEAD_BLD = 260;
 const W_CROSS = 2600;
 const W_THROUGH = 2200;
 const W_TRAVEL = 1.0;      // per pixel from the anchor
+// A placement hint — this plate wants to sit below / above / beside its
+// building. Strong enough to beat travel and the own-building surcharge, weak
+// enough that covering a neighbour (W_BUILDING) or any hard fault still wins:
+// the hint chooses among good placements, it never creates a bad one. The
+// centring term keeps a hinted plate square under (or over) its anchor, so
+// the stem stands straight instead of leaning.
+const W_HINT = 500;
+const W_CENTRE = 0.8;      // per off-axis pixel, hinted plates only
 
 /** The rect a slot puts an item's box in. The 16px-per-ring pad is the
  *  minimum stem: a plate that touches the thing it names has no visible
@@ -115,12 +132,26 @@ function costOf(i, items, boxes, env) {
   let c = 0;
   if (box.x0 < 4 || box.x1 > env.width - 4 || box.y0 < 4 || box.y1 > env.height - 4) c += W_OFF;
   for (const r of env.chrome) if (overlap(box, r)) c += W_CHROME;
+  const mine = linesFor(item, box);
   for (const r of env.buildings) {
     if (overlap(box, r)) c += r.owner === item.id ? W_OWN : W_BUILDING;
+    if (r.owner !== item.id) {
+      for (const a of mine) if (throughRect(a, r)) c += W_LEAD_BLD;
+    }
   }
   c += Math.hypot(box.cx - item.ax, box.cy - item.ay) * W_TRAVEL;
-
-  const mine = linesFor(item, box);
+  if (item.prefer) {
+    const dx = box.cx - item.ax;
+    const dy = box.cy - item.ay;
+    if (item.prefer.uy) {
+      if (Math.sign(dy) !== item.prefer.uy) c += W_HINT;
+      else c += Math.abs(dx) * W_CENTRE;
+    }
+    if (item.prefer.ux) {
+      if (Math.sign(dx) !== item.prefer.ux) c += W_HINT;
+      else c += Math.abs(dy) * W_CENTRE;
+    }
+  }
   for (let j = 0; j < items.length; j++) {
     if (j === i || !boxes[j]) continue;
     const ov = overlap(box, boxes[j]);
@@ -135,6 +166,29 @@ function costOf(i, items, boxes, env) {
   }
   return c;
 }
+
+/** Everything that makes two placements incompatible with each other: box on
+ *  box, leader across leader, leader through box — the pairwise half of
+ *  `hardFault`, used to find out who exactly is in a hinted label's way. */
+function pairClash(i, j, items, boxes) {
+  const a = boxes[i];
+  const b = boxes[j];
+  if (!a || !b) return false;
+  if (overlap(a, b) > 1) return true;
+  const mine = linesFor(items[i], a);
+  const theirs = linesFor(items[j], b);
+  for (const s of mine) {
+    for (const t of theirs) if (crosses(s, t)) return true;
+    if (throughRect(s, b)) return true;
+  }
+  for (const t of theirs) if (throughRect(t, a)) return true;
+  return false;
+}
+
+/** Does this box satisfy the item's placement hint? */
+const hintOK = (it, box) => !it.prefer
+  || ((!it.prefer.uy || Math.sign(box.cy - it.ay) === it.prefer.uy)
+    && (!it.prefer.ux || Math.sign(box.cx - it.ax) === it.prefer.ux));
 
 /** Faults that must not survive: an arrangement still carrying one of these for
  *  a given label means that label cannot be drawn. Boxes may not overlap each
@@ -218,6 +272,50 @@ export function solveLabels(items, env) {
     if (!moved) break;
   }
 
+  // Hints get one round of horse-trading. A hinted label that could not take
+  // a satisfying slot is usually blocked by exactly one neighbour — the
+  // improve loop cannot fix that, because the neighbour has to move first and
+  // moving it alone gains nothing. So: for each unsatisfied hint, try every
+  // satisfying slot, find the single label in its way, and see whether
+  // relocating that one label somewhere clean leaves the whole arrangement
+  // cheaper. Two moves, considered together, accepted only on net gain.
+  for (let pass = 0; pass < 2; pass++) {
+    let traded = false;
+    for (const i of order) {
+      const it = items[i];
+      if (!it.prefer || !boxes[i] || hintOK(it, boxes[i])) continue;
+      const wasI = boxes[i];
+      let best = null;
+      for (const b of options[i]) {
+        if (!hintOK(it, b)) continue;
+        boxes[i] = b;
+        const clashes = [];
+        for (let j = 0; j < n && clashes.length < 2; j++) {
+          if (j !== i && pairClash(i, j, items, boxes)) clashes.push(j);
+        }
+        if (clashes.length !== 1) continue;   // zero: improve already weighed it
+        const j = clashes[0];
+        const wasJ = boxes[j];
+        for (const bj of options[j]) {
+          boxes[j] = bj;
+          if (pairClash(i, j, items, boxes)) continue;
+          if (hardFault(i, items, boxes, env) || hardFault(j, items, boxes, env)) continue;
+          const t = total();
+          if (t < now - 0.5 && (!best || t < best.t)) best = { t, b, j, bj };
+        }
+        boxes[j] = wasJ;
+      }
+      boxes[i] = wasI;
+      if (best) {
+        boxes[i] = best.b;
+        boxes[best.j] = best.bj;
+        now = best.t;
+        traded = true;
+      }
+    }
+    if (!traded) break;
+  }
+
   // Repair before giving anything up: a label still carrying a hard fault
   // tries every slot it has for one that carries none, taking the cheapest.
   // Repeated, because clearing one label can clear — or make room for —
@@ -270,3 +368,7 @@ export function solveLabels(items, env) {
   for (let i = 0; i < n; i++) if (boxes[i]) out.set(items[i].id, { cx: boxes[i].cx, cy: boxes[i].cy });
   return { boxes: out, dropped };
 }
+
+// For the QA harness only: lets a test enumerate a label's slots and read the
+// cost of any arrangement, so a bad placement can be explained with numbers.
+export { costOf as _costOf, rectAt as _rectAt, hardFault as _hardFault };
