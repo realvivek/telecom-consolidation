@@ -241,15 +241,25 @@ export function createBubbles(root) {
       gNodes.appendChild(c);
     }
 
-    // Only the trunks get a permanent name; everything else is on hover, which
-    // is what keeps sixty-six labels from turning back into the old mess.
+    // Every cluster gets a shot at a name — a company standing alone in 1983
+    // as much as a finished family in 2026. What keeps sixty-six labels from
+    // turning back into the old mess is the space contest below: bigger
+    // clusters are drawn first and win the room, and any name that would
+    // print across one already placed is dropped rather than stacked on it.
+    // (Gating names on cluster size left the early years — sixty separate
+    // companies, nothing merged yet — with no labels at all.)
     const placed = [];
-    const nameSingles = list.length <= 20;
     for (const g of list) {
-      if (g.n < 2 && !nameSingles) continue;
-      const name = finalName(g.id);
+      // The name as of the year on the clock, without the parenthetical —
+      // "Sprint", not "Sprint (United Telecom)" — the full form is one hover
+      // away, and the short one is what fits between neighbours.
+      const name = nameAt(g.id, year).replace(/\s*\(.*\)$/, '');
       const x = cx + g.x * scale;
-      const y = cy + g.y * scale - g.R * scale - 8;
+      // A family's name stands off its hull; a lone company's hugs its own
+      // bubble — the hull radius is padded well past a single bubble's edge,
+      // and a name floating that far off reads as belonging to a neighbour.
+      const lift = (g.n < 2 ? Math.sqrt(g.area) : g.R) * scale;
+      const y = cy + g.y * scale - lift - 7;
       const hw = name.length * 3.7 + 8;
       if (y < 15 || x - hw < 1 || x + hw > W - 1) continue;
       // Bigger clusters are drawn first and win the space; a name that would

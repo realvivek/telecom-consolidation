@@ -27,3 +27,4 @@ The invariants, from the hard requirements:
 Also:
     node scan.mjs        # plate-to-own-building closeness + minimum stem length
     node explain.mjs     # dump solver inputs, re-solve offline, show hint compliance
+    node bubbles.mjs     # bubble-map names across the clock (early years included)
