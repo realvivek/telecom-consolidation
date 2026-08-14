@@ -1619,21 +1619,26 @@ export function createStory(root) {
     // 'side': the card is a column on the left. 'band': a strip above the
     // transport — phones in portrait, where the width is the scarce thing.
     const side = w >= 860 || (w >= 620 && h < 560);
+    // A real desktop gets the large tier: a card big enough to read like a
+    // page, and plates a size up. A phone on its side keeps the compact card
+    // — the same column at desktop scale would swallow half its frame.
+    const big = side && w >= 1100;
     const topH = side ? 48 : 40;
     const barH = side ? 60 : 54;
     const spec = {
       side,
+      big,
       topH,
       barH,
       padX: 0,
       padY: 0,
       margin: side ? 46 : 14,
-      headroom: side ? 88 : 74,
+      headroom: big ? 102 : side ? 88 : 74,
       rects: [],
     };
     if (side) {
-      spec.cardW = Math.min(400, Math.round(w * 0.30));
-      spec.cardMax = Math.min(Math.round(h * 0.52), 460);
+      spec.cardW = big ? Math.min(600, Math.round(w * 0.40)) : Math.min(400, Math.round(w * 0.30));
+      spec.cardMax = big ? Math.min(Math.round(h * 0.64), 680) : Math.min(Math.round(h * 0.52), 460);
       spec.padX = spec.cardW + 28;
       spec.rects.push({ x0: 6, y0: h - barH - spec.cardMax - 18, x1: spec.cardW + 20, y1: h });
     } else {
@@ -1656,6 +1661,7 @@ export function createStory(root) {
     chrome = spec;
 
     root.dataset.chrome = side ? 'side' : 'band';
+    root.dataset.card = big ? 'large' : 'compact';
     root.style.setProperty('--s-top-h', `${topH}px`);
     root.style.setProperty('--s-bar-h', `${barH}px`);
     root.style.setProperty('--s-card-w', `${spec.cardW}px`);
