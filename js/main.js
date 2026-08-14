@@ -541,12 +541,9 @@ function buildJumpList() {
   });
   addEventListener('resize', () => { if (!root.hidden) story?.resize(); });
 
-  // The city is the front door on a desktop. Not on a phone: a WebGL scene is
-  // the most expensive thing here and the smallest screen is where it reads
-  // worst, so a phone lands on the page and opens the city only if asked.
-  // A hash in the URL opts out everywhere — a shared link to the ledger, or the
-  // jump back from "Read the full story", asked for that section instead.
-  if (!location.hash && innerWidth > 860) open();
+  // The page is the front door everywhere; the city opens only when asked —
+  // the hero button or the nav both lead to it. A WebGL scene nobody asked
+  // for is a surprise on a desktop and a cost on a phone.
 })();
 
 // ----------------------------------------------------------------- resize --
