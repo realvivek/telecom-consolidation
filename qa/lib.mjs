@@ -16,7 +16,9 @@ export async function launch(viewport) {
 }
 
 export async function openStory(page) {
-  await page.goto(URL, { waitUntil: 'domcontentloaded' });
+  // The engine suites test the live scene at every viewport, so force it:
+  // without ?mode=3d a phone-sized window gets the stills stepper instead.
+  await page.goto(`${URL}?mode=3d`, { waitUntil: 'domcontentloaded' });
   // On narrow screens the story does not auto-open; press the button.
   const opened = await page.evaluate(() => !document.querySelector('#story').hidden);
   if (!opened) {
