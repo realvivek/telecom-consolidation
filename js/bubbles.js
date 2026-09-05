@@ -108,8 +108,19 @@ export function createBubbles(root) {
     for (const n of live) {
       let g = groups.get(n.owner);
       if (!g) {
+        // A cluster seen before keeps its spot; a new one seeds at its owner
+        // company's own bubble, which is exactly where the eye expects the
+        // family to gather. (This used to be a random scatter, which also
+        // made every visit's layout — and how many names fit — a coin toss.)
         const prev = clusters.get(n.owner);
-        g = { id: n.owner, area: 0, x: prev ? prev.x : 0, y: prev ? prev.y : 0, n: 0 };
+        const own = byNode.get(n.owner);
+        g = {
+          id: n.owner,
+          area: 0,
+          x: prev ? prev.x : own ? own.x : 0,
+          y: prev ? prev.y : own ? own.y : 0,
+          n: 0,
+        };
         groups.set(n.owner, g);
       }
       g.area += n.r * n.r;
@@ -118,13 +129,6 @@ export function createBubbles(root) {
     for (const g of groups.values()) g.R = Math.sqrt(g.area) * 1.42 + 12;
 
     const list = [...groups.values()];
-    // Seed anything new near its acquirer's old spot, or the middle.
-    for (const g of list) {
-      if (g.x === 0 && g.y === 0) {
-        g.x = (Math.random() - 0.5) * 40;
-        g.y = (Math.random() - 0.5) * 40;
-      }
-    }
     for (let it = 0; it < 8; it++) {
       for (let i = 0; i < list.length; i++) {
         for (let j = i + 1; j < list.length; j++) {
