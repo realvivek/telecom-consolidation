@@ -759,6 +759,119 @@ main { padding: 0 clamp(16px, 4vw, 40px) 80px; }
 
 .story :where(a, button, input):focus-visible { outline: 2px solid var(--s-accent); outline-offset: 2px; }
 
+/* ------------------------------------------------------ stills stepper ---- */
+/* Story mode for phones: one screen per chapter, a pre-rendered still of the
+   city on top, the chapter's words and deals underneath. Same night chrome as
+   the live scene — it is the same story, minus the engine. */
+.stepper {
+  position: fixed; inset: 0; z-index: 90;
+  display: flex; flex-direction: column;
+  background: #070a10; color: #dfe6ef;
+  color-scheme: dark;
+  --st-ink:   #e8eef6;
+  --st-ink-2: #97a6b8;
+  --st-ink-3: #5f6f83;
+  --st-line:  rgba(180, 200, 224, 0.16);
+  --st-line-2: rgba(180, 200, 224, 0.08);
+  --st-accent: #7fb0e8;
+  --st-mono:  ui-monospace, 'SF Mono', 'IBM Plex Mono', Menlo, monospace;
+  --st-serif: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
+}
+.stepper[hidden] { display: none; }
+.stepper .st-top {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; border-bottom: 1px solid var(--st-line-2);
+}
+.stepper .st-mark {
+  font-family: var(--st-mono); font-size: 0.68rem; letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--st-ink-2);
+}
+.stepper .st-mark i { font-style: normal; color: var(--st-ink-3); margin-left: 8px; letter-spacing: 0.06em; }
+.stepper .st-spacer { flex: 1; }
+.st-btn {
+  font: inherit; font-family: var(--st-mono); font-size: 0.64rem;
+  letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer;
+  color: var(--st-ink-2); background: transparent;
+  border: 1px solid var(--st-line); border-radius: 2px;
+  padding: 6px 12px; min-height: 32px;
+}
+.st-btn:disabled { opacity: 0.35; cursor: default; }
+.st-btn--pri { color: var(--st-ink); border-color: var(--st-accent); }
+.stepper .st-chips {
+  display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none;
+  padding: 8px 12px; border-bottom: 1px solid var(--st-line-2);
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+}
+.stepper .st-chips::-webkit-scrollbar { display: none; }
+.stepper .st-chips button {
+  flex: none; font: inherit; font-family: var(--st-mono); font-size: 0.64rem;
+  letter-spacing: 0.08em; cursor: pointer; color: var(--st-ink-3);
+  background: transparent; border: 1px solid transparent; border-radius: 2px;
+  padding: 5px 10px; white-space: nowrap;
+}
+.stepper .st-chips button.is-active { color: var(--st-ink); border-color: var(--st-accent); }
+.stepper .st-screen {
+  flex: 1; overflow-y: auto; overscroll-behavior: contain;
+  padding: 12px 12px calc(76px + env(safe-area-inset-bottom));
+}
+.st-figure {
+  position: relative; margin: 0 0 12px;
+  max-height: 46vh; display: grid; place-items: center; overflow: hidden;
+  background: #0a0e14; border: 1px solid var(--st-line-2); border-radius: 4px;
+}
+.st-figure img { width: 100%; max-height: 46vh; object-fit: cover; object-position: center; display: block; }
+.st-figure .st-count {
+  position: absolute; top: 8px; right: 10px;
+  font-family: var(--st-mono); font-size: 0.62rem; letter-spacing: 0.1em;
+  color: var(--st-ink-2); background: rgba(10, 14, 20, 0.7);
+  padding: 2px 7px; border-radius: 2px;
+}
+.st-eyebrow {
+  display: block; font-family: var(--st-mono); font-size: 0.62rem;
+  letter-spacing: 0.12em; text-transform: uppercase; color: var(--st-ink-3);
+  margin-bottom: 6px;
+}
+.st-copy h2 {
+  font-family: var(--st-serif); font-weight: 400; letter-spacing: -0.01em;
+  font-size: 1.4rem; line-height: 1.15; margin: 0 0 8px; color: var(--st-ink);
+}
+.st-body { font-size: 0.94rem; line-height: 1.55; color: var(--st-ink-2); margin: 0; }
+.st-deals { margin-top: 16px; border-top: 1px solid var(--st-line-2); padding-top: 12px; }
+.st-deals-label {
+  display: block; font-family: var(--st-mono); font-size: 0.62rem;
+  letter-spacing: 0.14em; text-transform: uppercase; color: var(--st-ink-3);
+  margin-bottom: 9px;
+}
+.st-deals ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.st-deals li {
+  padding: 8px 12px; border-left: 2px solid var(--st-accent);
+  background: rgba(180, 200, 224, 0.05);
+}
+.st-deals li.is-failed { border-left-color: #ff6b5a; }
+.st-deals li.is-pending { border-left-color: var(--st-ink-3); }
+.st-deal-year {
+  font-family: var(--st-mono); font-size: 0.62rem; letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--st-ink-3); font-variant-numeric: tabular-nums;
+}
+.st-deal-title { display: block; font-size: 0.88rem; color: var(--st-ink); margin-top: 2px; }
+.st-deal-value {
+  font-family: var(--st-mono); font-size: 0.76rem; color: var(--st-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.stepper .st-nav {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px;
+  padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+  background: linear-gradient(rgba(7, 10, 16, 0), rgba(7, 10, 16, 0.92) 40%);
+}
+.stepper .st-nav #st-back { justify-self: start; }
+.stepper .st-nav #st-next { justify-self: end; }
+.st-dots { display: flex; gap: 5px; justify-content: center; }
+.st-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--st-ink-3); opacity: 0.5; }
+.st-dots i.on { background: var(--st-accent); opacity: 1; }
+.stepper :where(button):focus-visible { outline: 2px solid var(--st-accent); outline-offset: 2px; }
+
 
 /* ---------------------------------------------------------- footer ---- */
 .foot { padding-top: clamp(48px, 7vw, 80px); color: var(--ink-2); font-size: 0.88rem; }

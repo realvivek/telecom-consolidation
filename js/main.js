@@ -359,9 +359,23 @@ function buildJumpList() {
       return !!(c.getContext('webgl2') || c.getContext('webgl'));
     } catch (e) { return false; }
   })();
-  if (!supportsWebGL) return;   // leave the button hidden; the chart is the whole story anyway
+
+  /*  Phones get the stills stepper, not the engine: one screen per chapter,
+   *  with a pre-rendered still of the exact composition the live scene would
+   *  have solved — same chapters, same words, same deals, none of the WebGL.
+   *  ?mode=3d forces the live scene on a phone; ?mode=stills forces the
+   *  stepper anywhere. The stepper needs no WebGL at all, which is also the
+   *  fallback story for machines without it. */
+  const stillsMode = () => {
+    const p = new URLSearchParams(location.search);
+    if (p.get('mode') === '3d') return false;
+    return p.get('mode') === 'stills' || !supportsWebGL
+      || matchMedia('(max-width: 800px)').matches;
+  };
+  if (!supportsWebGL && !stillsMode()) return;  // ?mode=3d on a machine without WebGL
   launch.hidden = false;
   $('#nav-story').hidden = false;
+  let stepper = null;
 
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let story = null;
@@ -443,7 +457,18 @@ function buildJumpList() {
     card.style.top = `${Math.min(evt.clientY + 16, innerHeight - box.height - 12)}px`;
   }
 
-  async function open() {
+  async function open(target) {
+    const chapterId = typeof target === 'string' ? target : null;
+    if (stillsMode()) {
+      if (!stepper) {
+        launch.disabled = true;
+        const { createStepper } = await import('./stepper.js');
+        stepper = createStepper();
+        launch.disabled = false;
+      }
+      stepper.open(chapterId ?? 0);
+      return;
+    }
     root.hidden = false;
     document.body.style.overflow = 'hidden';
     if (!story) {
@@ -544,6 +569,16 @@ function buildJumpList() {
   // The page is the front door everywhere; the city opens only when asked —
   // the hero button or the nav both lead to it. A WebGL scene nobody asked
   // for is a surprise on a desktop and a cost on a phone.
+  //
+  // The one exception is a deep link: ?s=<chapter> is how the stepper's own
+  // URLs come back, and the same link lands a desktop in the live scene at
+  // that chapter, held.
+  const linked = new URLSearchParams(location.search).get('s');
+  if (linked && CHAPTERS.some((c) => c.id === linked)) {
+    open(linked).then(() => {
+      if (story) story.setChapter(CHAPTERS.findIndex((c) => c.id === linked), { play: false });
+    });
+  }
 })();
 
 // ----------------------------------------------------------------- resize --
