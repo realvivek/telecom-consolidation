@@ -241,6 +241,14 @@ export const DEALS = [
     title: 'Verizon acquires Alltel', note: 'Verizon Wireless becomes America’s largest carrier.' },
   { id: 'ctl-embarq', year: 2009.5, type: 'merge', acquirer: 'centurytel', target: 'embarq', valueB: 11.6,
     rename: 'CenturyLink', title: 'CenturyTel + Embarq = CenturyLink' },
+  { id: 'comcast-nbcu', year: 2011.05, type: 'media', acquirer: 'comcast', targetName: 'NBCUniversal',
+    parties: 'Comcast → NBCUniversal (51%)', valueB: 13.75,
+    title: 'Comcast acquires 51% of NBCUniversal',
+    note: 'Announced December 2009; closed January 28, 2011 after FCC and DOJ approval with conditions. Comcast paid $6.5B in cash and contributed cable channels valued at about $7.25B for 51% of a joint venture that valued NBCUniversal at about $30B. GE held the remaining 49%.' },
+  { id: 'comcast-nbcu-2', year: 2013.2, type: 'media', acquirer: 'comcast', targetName: 'NBCUniversal',
+    parties: 'Comcast → NBCUniversal (49%)', valueB: 16.7,
+    title: 'Comcast buys out GE’s 49% of NBCUniversal',
+    note: 'Announced February 2013, closed March 19, 2013: about $16.7B for GE’s remaining 49%, two years ahead of the schedule set in the 2011 joint-venture agreement.' },
   { id: 'frontier-vz10', year: 2010.5, type: 'asset', acquirer: 'citizens', target: 'bellatlantic', valueB: 8.6,
     title: 'Frontier buys Verizon’s rural lines',
     note: '4.8M rural access lines in 14 states — tripling Frontier’s size.' },
@@ -275,6 +283,22 @@ export const DEALS = [
     title: 'Level 3 acquires TW Telecom' },
 
   // ---- 2015–2019: cable consolidates ----
+  { id: 'vz-aol', year: 2015.5, type: 'media', acquirer: 'bellatlantic', targetName: 'AOL',
+    parties: 'Verizon → AOL', valueB: 4.4,
+    title: 'Verizon acquires AOL',
+    note: 'Announced May 2015 at $50 per share, about $4.4B in cash; closed June 23, 2015.' },
+  { id: 'vz-yahoo', year: 2017.45, type: 'media', acquirer: 'bellatlantic', targetName: 'Yahoo',
+    parties: 'Verizon → Yahoo', valueB: 4.48,
+    title: 'Verizon acquires Yahoo’s operating business',
+    note: 'Announced July 2016 at $4.83B; the price was cut by $350M after Yahoo disclosed two data breaches; closed June 13, 2017 at about $4.48B. Combined with AOL as Oath, later renamed Verizon Media.' },
+  { id: 'att-timewarner', year: 2018.45, type: 'media', acquirer: 'sbc', targetName: 'Time Warner',
+    parties: 'AT&T → Time Warner', valueB: 85.4,
+    title: 'AT&T acquires Time Warner',
+    note: 'Announced October 2016: $85.4B in cash and stock, about $108B including net debt. The DOJ sued to block the merger in November 2017; the district court ruled for AT&T on June 12, 2018 (United States v. AT&T), and the deal closed two days later. The unit was renamed WarnerMedia.' },
+  { id: 'comcast-sky', year: 2018.75, type: 'media', acquirer: 'comcast', targetName: 'Sky',
+    parties: 'Comcast → Sky', valueB: 39,
+    title: 'Comcast acquires Sky',
+    note: 'Comcast won a UK Takeover Panel auction on September 22, 2018 at £17.28 per share, valuing Sky — a European pay-TV and broadband operator — at about $39B; Comcast passed 75% ownership in October 2018.' },
   { id: 'comcast-twc-fail', year: 2015.3, type: 'failed', acquirer: 'comcast', target: 'twc', valueB: 45.2,
     title: 'Comcast–TWC: abandoned',
     note: 'Regulators balk at one company controlling over half of US broadband. Comcast walks.' },
@@ -315,6 +339,14 @@ export const DEALS = [
     note: 'A rebrand for the fiber-and-edge era.' },
   { id: 'vz-tracfone', year: 2021.9, type: 'merge', acquirer: 'bellatlantic', target: 'tracfone', valueB: 6.9,
     title: 'Verizon acquires TracFone', note: '20M prepaid subscribers move in-house.' },
+  { id: 'vz-media-apollo', year: 2021.67, type: 'media', acquirer: 'bellatlantic', targetName: 'Verizon Media',
+    parties: 'Verizon → Apollo (sale of Verizon Media)', valueB: 5,
+    title: 'Verizon sells Verizon Media to Apollo',
+    note: 'Announced May 2021, closed September 1, 2021: $5B — $4.25B in cash and $750M in preferred interests — for the business built from the AOL ($4.4B, 2015) and Yahoo ($4.48B, 2017) purchases. Verizon retained 10%; the business was renamed Yahoo.' },
+  { id: 'att-wbd', year: 2022.27, type: 'media', acquirer: 'sbc', targetName: 'WarnerMedia',
+    parties: 'AT&T → Warner Bros. Discovery (spin-off)', valueB: 43,
+    title: 'AT&T spins off WarnerMedia',
+    note: 'Announced May 2021, closed April 8, 2022: WarnerMedia merged with Discovery to form Warner Bros. Discovery. AT&T was to receive $43B in cash, debt securities and debt retention (about $40.4B at close), and AT&T shareholders received 71% of the new company — against the $85.4B paid for Time Warner in 2018.' },
   { id: 'att-directv-spin', year: 2021.6, type: 'split', target: null, spawn: 'directv2', valueB: 16.25,
     title: 'AT&T spins off DirecTV',
     note: 'TPG buys 30% at a ~$16B valuation. AT&T paid $67B with debt in 2015.' },
@@ -374,6 +406,23 @@ export const DEALS = [
 ];
 
 // ---------------------------------------------------------------------------
+// Regulatory events. The dates when the state acted on this industry's
+// structure: statutes, suits, rulings and approvals. Drawn as numbered
+// markers on the curve and the lineage chart.
+// ---------------------------------------------------------------------------
+export const REGULATORY = [
+  { year: 1984.0, text: 'The 1982 consent decree in United States v. AT&T takes effect: AT&T divests the Bell operating companies on January 1, 1984.' },
+  { year: 1996.1, text: 'The Telecommunications Act of 1996 is signed on February 8, 1996, permitting entry across local, long-distance and cable markets.' },
+  { year: 2000.5, text: 'The DOJ sues on June 27, 2000 to block WorldCom–Sprint; the companies abandon the merger on July 13, 2000.' },
+  { year: 2002.8, text: 'The FCC declines to approve EchoStar–DirecTV on October 10, 2002; the DOJ sues on October 31; the deal is abandoned in December.' },
+  { year: 2011.65, text: 'The DOJ sues on August 31, 2011 to block AT&T–T-Mobile; AT&T withdraws on December 19, 2011.' },
+  { year: 2015.3, text: 'Comcast withdraws its bid for Time Warner Cable on April 24, 2015, facing DOJ and FCC staff opposition.' },
+  { year: 2018.45, text: 'In United States v. AT&T, the district court rules on June 12, 2018 that the Time Warner merger may proceed; the DOJ’s appeal fails in February 2019.' },
+  { year: 2019.6, text: 'The DOJ approves T-Mobile–Sprint on July 26, 2019, conditioned on divestitures to DISH; a challenge by state attorneys general fails on February 11, 2020.' },
+  { year: 2026.1, text: 'The FCC approves Charter–Cox in February 2026.' },
+];
+
+// ---------------------------------------------------------------------------
 // Chapters — scroll narrative. yearFrom/yearTo drive the camera; text is DOM.
 // ---------------------------------------------------------------------------
 export const CHAPTERS = [
@@ -398,5 +447,5 @@ export const CHAPTERS = [
 export const META = {
   title: 'The Consolidation',
   subtitle: 'Forty years of American telecom mergers, 1984–2026',
-  dataNote: 'Deal values are announced transaction values in nominal dollars, including assumed debt where that was the headline figure. Curated from SEC filings, FCC orders, and contemporary coverage. Last updated July 2026.',
+  dataNote: 'Deal values are announced transaction values in nominal dollars, including assumed debt where that was the headline figure. Curated from SEC filings, FCC orders, and contemporary coverage. Media acquisitions and divestments by tracked companies are listed in the ledger and the story feed but are excluded from all telecom totals, tower heights, and the bubble map. Last updated September 2026.',
 };

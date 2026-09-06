@@ -8,7 +8,7 @@ import {
   byId, shortOf, nameAt, finalName,
   mergedInto, pendingInto, assetsOutOf, eventsOn, spawnsOf,
   endYear, isAlive, widthAt, absorptionYears,
-  FAMILIES, familyOf, money, yr, BREAKUP_YEAR,
+  FAMILIES, familyOf, money, yr, BREAKUP_YEAR, REGULATORY,
 } from './model.js';
 
 // ---- geometry -------------------------------------------------------------
@@ -84,6 +84,14 @@ export function renderLineage(container, width) {
   for (let year = 1985; year <= 2025; year += 5) {
     grid.push(`<line class="ln-grid" x1="${r1(X(year))}" y1="0" x2="${r1(X(year))}" y2="${L.height}"/>`);
   }
+  // Regulatory events, numbered to match the legend under the curve.
+  REGULATORY.forEach((m, i) => {
+    const x = r1(X(m.year));
+    grid.push(`<line class="ln-reg" x1="${x}" y1="0" x2="${x}" y2="${L.height}"><title>${esc(m.text)}</title></line>`
+      + `<g class="ln-reg-badge"><title>${esc(m.text)}</title>`
+      + `<circle cx="${x}" cy="${i % 2 ? 30 : 12}" r="7"/>`
+      + `<text x="${x}" y="${i % 2 ? 33 : 15}" text-anchor="middle">${i + 1}</text></g>`);
+  });
 
   const heads = [];
   const lanes = [];

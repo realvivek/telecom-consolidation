@@ -16,7 +16,9 @@
 import { CHAPTERS, DEALS, DEAL_KIND, money, yr } from './model.js';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const stillOf = (ch) => `stills/story-${ch.id}.webp`;
+// Absolute, because the address bar carries /s/<chapter>.html while the
+// stepper is open and relative paths would resolve under /s/.
+const stillOf = (ch) => `/stills/story-${ch.id}.webp`;
 
 /** The deals a chapter covers, in the order they happened. The breakup and
  *  the blocked bids belong here as much as the mergers — on a phone this
@@ -65,14 +67,30 @@ export function createStepper() {
   function feedRows(ch) {
     const deals = dealsOf(ch);
     if (!deals.length) return '';
+    // A row with a note expands on tap; the note is the record of what the
+    // headline figure leaves out.
     return `<div class="st-deals"><span class="st-deals-label">The deals of this chapter</span><ol>`
-      + deals.map((d) => `<li class="${d.type === 'failed' ? 'is-failed' : d.type === 'pending' ? 'is-pending' : ''}">
-          <span class="st-deal-year">${yr(d.year)} · ${esc(DEAL_KIND[d.type].label)}</span>
+      + deals.map((d) => {
+        const cls = d.type === 'failed' ? 'is-failed' : d.type === 'pending' ? 'is-pending'
+          : d.type === 'media' ? 'is-media' : '';
+        const head = `<span class="st-deal-year">${yr(d.year)} · ${esc(DEAL_KIND[d.type].label)}</span>
           <span class="st-deal-title">${esc(d.title)}</span>
-          ${d.valueB ? `<span class="st-deal-value">${money(d.valueB)}</span>` : ''}
-        </li>`).join('')
+          ${d.valueB ? `<span class="st-deal-value">${money(d.valueB)}</span>` : ''}`;
+        if (!d.note) return `<li class="${cls}">${head}</li>`;
+        return `<li class="${cls}"><button type="button" class="st-deal" aria-expanded="false">${head}</button>
+          <p class="st-deal-note" hidden>${esc(d.note)}</p></li>`;
+      }).join('')
       + '</ol></div>';
   }
+
+  screen.addEventListener('click', (e) => {
+    const b = e.target.closest('.st-deal');
+    if (!b) return;
+    const note = b.nextElementSibling;
+    const open = note.hidden;
+    note.hidden = !open;
+    b.setAttribute('aria-expanded', String(open));
+  });
 
   function render() {
     const ch = CHAPTERS[cur];
@@ -101,9 +119,13 @@ export function createStepper() {
   }
 
   function setUrl(id) {
+    // The address is the share page for the open chapter: /s/<id>.html
+    // carries that chapter's own OG tags and redirects back to /?s=<id>,
+    // so a copied URL both unfurls and reopens correctly.
     const url = new URL(location.href);
-    if (id === null) url.searchParams.delete('s');
-    else url.searchParams.set('s', id);
+    url.searchParams.delete('s');
+    url.searchParams.delete('mode');
+    url.pathname = id === null ? '/' : `/s/${id}.html`;
     history.replaceState(null, '', url);
   }
 

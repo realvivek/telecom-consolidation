@@ -352,6 +352,28 @@ main { padding: 0 clamp(16px, 4vw, 40px) 80px; }
 .ch-dot { fill: var(--alive); stroke: var(--surface); stroke-width: 2; }
 .ch-annot { font-size: 11.5px; font-weight: 600; fill: var(--ink); }
 .ch-annot--end { text-anchor: start; }
+/* Regulatory events: numbered markers on the charts, text in the list below. */
+.ch-regs { pointer-events: none; }
+.ch-reg { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 2 4; opacity: 0.55; }
+.ch-reg-badge circle { fill: var(--surface, #fff); stroke: var(--ink-2); stroke-width: 1; }
+.ch-reg-badge text { font-size: 9.5px; font-weight: 600; fill: var(--ink); font-variant-numeric: tabular-nums; }
+.ch-marks {
+  list-style: none; margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--border);
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 6px 22px;
+  font-size: 0.78rem; line-height: 1.45; color: var(--ink-2);
+  counter-reset: reg;
+}
+.ch-marks li { counter-increment: reg; }
+.ch-marks li::before {
+  content: counter(reg); display: inline-block; width: 1.15rem; height: 1.15rem;
+  margin-right: 7px; border: 1px solid var(--ink-2); border-radius: 50%;
+  text-align: center; line-height: 1.1rem; font-size: 0.62rem; font-weight: 600; color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.ch-marks b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.ln-reg { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 2 4; opacity: 0.45; }
+.ln-reg-badge circle { fill: var(--surface, #fff); stroke: var(--ink-2); stroke-width: 1; }
+.ln-reg-badge text { font-size: 9px; font-weight: 600; fill: var(--ink); }
 .ch-hit { fill: transparent; cursor: crosshair; }
 .ch-cursor-line { stroke: var(--axis); stroke-width: 1; }
 .ch-cursor-dot { fill: var(--alive); stroke: var(--surface); stroke-width: 2; }
@@ -388,6 +410,8 @@ main { padding: 0 clamp(16px, 4vw, 40px) 80px; }
 .row-kind { font-size: 0.76rem; color: var(--muted); white-space: nowrap; }
 .row-kind[data-kind='failed'] { color: var(--critical); font-weight: 550; }
 .row-kind[data-kind='pending'] { color: var(--ink-2); font-weight: 550; }
+.row-kind[data-kind='media'] { color: var(--muted); font-weight: 550; }
+.row--media .row-value-bar { background: var(--muted); }
 .row-track { height: 8px; background: var(--band); border-radius: 3px; overflow: hidden; }
 .row-value { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; font-size: 0.9rem; }
 .row-value-bar { display: block; height: 100%; background: var(--alive); border-radius: 0 3px 3px 0; }
@@ -859,6 +883,16 @@ button, [type='button'], input[type='range'], .btn { touch-action: manipulation;
 }
 .st-deals li.is-failed { border-left-color: #ff6b5a; }
 .st-deals li.is-pending { border-left-color: var(--st-ink-3); }
+.st-deals li.is-media { border-left-color: #8b8b83; }
+.st-deal {
+  display: block; width: 100%; margin: 0; padding: 0; text-align: left;
+  background: none; border: 0; color: inherit; font: inherit; cursor: pointer;
+}
+.st-deal .st-deal-title::after { content: ' +'; color: var(--st-ink-3); }
+.st-deal[aria-expanded='true'] .st-deal-title::after { content: ' −'; }
+.st-deal-note {
+  margin: 8px 0 0; font-size: 0.82rem; line-height: 1.5; color: var(--st-ink-2);
+}
 .st-deal-year {
   font-family: var(--st-mono); font-size: 0.62rem; letter-spacing: 0.1em;
   text-transform: uppercase; color: var(--st-ink-3); font-variant-numeric: tabular-nums;
