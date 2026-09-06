@@ -43,9 +43,21 @@ const ok = (msg) => console.log(' ok ', msg);
   const deals = await page.evaluate(() => document.querySelectorAll('.st-deals li').length);
   if (deals < 3) fail(`breakup chapter lists only ${deals} deals`);
   else ok(`chapter deals listed (${deals})`);
-  const url1 = await page.evaluate(() => location.search);
-  if (!url1.includes('s=breakup')) fail(`URL after Next: ${url1}`);
-  else ok('deep-link URL follows the screen');
+  const url1 = await page.evaluate(() => location.pathname);
+  if (url1 !== '/s/breakup.html') fail(`URL after Next: ${url1}`);
+  else ok('address carries the share page for the open chapter');
+
+  // a deal with a note expands on tap
+  const expanded = await page.evaluate(() => {
+    const b = document.querySelector('.st-deal');
+    if (!b) return null;
+    b.click();
+    const note = b.nextElementSibling;
+    return { open: !note.hidden, aria: b.getAttribute('aria-expanded'), text: note.textContent.length };
+  });
+  if (!expanded || !expanded.open || expanded.aria !== 'true' || expanded.text < 20) {
+    fail(`deal note did not expand: ${JSON.stringify(expanded)}`);
+  } else ok('deal notes expand on tap');
 
   await page.click('#st-back');
   if (!/One company owned/.test(await title())) fail('Back did not return');
@@ -69,14 +81,15 @@ const ok = (msg) => console.log(' ok ', msg);
   if (!/Three trunks/.test(await title())) fail(`swipe landed on "${await title()}"`);
   else ok('swipe pages forward');
 
-  // close clears the URL and returns to the page
+  // close restores the root URL and returns to the page
   await page.click('#st-close');
   const closed = await page.evaluate(() => ({
     hidden: document.querySelector('#stepper').hidden,
+    path: location.pathname,
     s: new URLSearchParams(location.search).get('s'),
   }));
-  if (!closed.hidden || closed.s) fail(`close left ${JSON.stringify(closed)}`);
-  else ok('close returns to the page and clears ?s');
+  if (!closed.hidden || closed.s || closed.path !== '/') fail(`close left ${JSON.stringify(closed)}`);
+  else ok('close returns to the page at /');
 
   if (errors.length) fail(`phone console errors: ${errors.slice(0, 3).join(' | ')}`);
   await browser.close();
@@ -90,6 +103,13 @@ const ok = (msg) => console.log(' ok ', msg);
   const t = await page.evaluate(() => document.querySelector('.st-copy h2')?.textContent || '');
   if (!/Wireless Wars/.test(t)) fail(`?s=wireless opened "${t}"`);
   else ok('?s deep link lands on its chapter');
+
+  // the share page redirects back into the stepper
+  await page.goto(`${URL}s/reassembly.html`, { waitUntil: 'load' });
+  await page.waitForSelector('#stepper:not([hidden])', { timeout: 20000 });
+  const t2 = await page.evaluate(() => document.querySelector('.st-copy h2')?.textContent || '');
+  if (!/Re-assembly/.test(t2)) fail(`share page landed on "${t2}"`);
+  else ok('a share page round-trips into its chapter');
   await browser.close();
 
   const b2 = await launch({ width: 430, height: 800 });

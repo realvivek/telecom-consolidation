@@ -9,6 +9,7 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const MAX_VALUE = DEALS.reduce((m, d) => Math.max(m, d.valueB || 0), 0);
 
 export function parties(d) {
+  if (d.parties) return d.parties;   // media rows carry their own, exactly
   const target = d.target ? nameAt(d.target, d.year) : null;
   const acquirer = d.acquirer ? nameAt(d.acquirer, d.year) : d.buyer || null;
   switch (d.type) {

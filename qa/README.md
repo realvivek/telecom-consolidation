@@ -30,3 +30,6 @@ Also:
     node bubbles.mjs     # bubble-map names across the clock (early years included)
     node stepper.mjs     # phone stills stepper: no engine download, nav, deep links
     node stills.mjs      # re-render the stepper stills with the live engine
+    node content.mjs     # media rows in the ledger, regulatory markers on charts
+    node sw.mjs          # offline: page and stepper reload with no server
+    node sharecards.mjs  # regenerate s/ share pages and 1200x630 cards

@@ -1,7 +1,7 @@
 // Two supporting charts: how many companies were still independent each year,
 // and how much deal value each surviving trunk pulled in.
 
-import { CHAPTERS, START_YEAR, END_YEAR, independentSeries, FAMILIES, STATS, money, yr } from './model.js';
+import { CHAPTERS, START_YEAR, END_YEAR, REGULATORY, independentSeries, FAMILIES, STATS, money, yr } from './model.js';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const r1 = (n) => Math.round(n * 10) / 10;
@@ -45,6 +45,19 @@ export function renderCurve(width) {
   const peak = STATS.peakIndependent;
   const last = pts[pts.length - 1];
 
+  // Regulatory events as numbered markers: a dashed vertical at the date, a
+  // numbered badge alternating between two rows so neighbours stay legible,
+  // and the full text in an ordered list under the chart.
+  const marks = REGULATORY.map((m, i) => {
+    const x = r1(X(m.year));
+    const cy = r1(CURVE_PAD.top + plotH - (i % 2 ? 36 : 16));
+    return `<line class="ch-reg" x1="${x}" y1="${CURVE_PAD.top}" x2="${x}" y2="${r1(CURVE_PAD.top + plotH)}"/>`
+      + `<g class="ch-reg-badge"><circle cx="${x}" cy="${cy}" r="7.5"/>`
+      + `<text x="${x}" y="${r1(cy + 3)}" text-anchor="middle">${i + 1}</text></g>`;
+  }).join('');
+  const legend = `<ol class="ch-marks">` + REGULATORY.map((m) =>
+    `<li><b>${yr(m.year)}</b> ${esc(m.text)}</li>`).join('') + `</ol>`;
+
   return `<svg class="ch-svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img"
     aria-label="Line chart: companies still independent each year, rising from 19 in 1983 to a peak of ${peak.count} in ${yr(peak.year)}, then falling to ${last.count} in 2026.">
     <g class="ch-eras">${eras}</g>
@@ -57,11 +70,12 @@ export function renderCurve(width) {
     <text class="ch-annot ch-annot--end" x="${r1(X(last.year) + 12)}" y="${r1(Y(last.count) + 4)}">${last.count} today</text>
     <g class="ch-xaxis">${gridX.join('')}</g>
     <rect class="ch-hit" x="${CURVE_PAD.left}" y="${CURVE_PAD.top}" width="${r1(plotW)}" height="${r1(plotH)}"/>
+    <g class="ch-regs">${marks}</g>
     <g class="ch-cursor" style="display:none">
       <line class="ch-cursor-line" y1="${CURVE_PAD.top}" y2="${r1(CURVE_PAD.top + plotH)}"/>
       <circle class="ch-cursor-dot" r="5"/>
     </g>
-  </svg>`;
+  </svg>${legend}`;
 }
 
 /** Nearest series point for a pointer x, in svg user units. */

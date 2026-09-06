@@ -669,3 +669,13 @@ drawLineage();
   $('#vs-bubbles').addEventListener('click', () => pick('bubbles'));
   $('#vs-threads').addEventListener('click', () => pick('threads'));
 })();
+
+// ---------------------------------------------------------------- offline --
+// Cache-and-revalidate service worker: repeat visits are served from disk
+// and refreshed in the background, and the story path works with no network
+// after the first visit. See sw.js for the strategy and the precache list.
+if ('serviceWorker' in navigator) {
+  addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}

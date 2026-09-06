@@ -248,7 +248,8 @@ export const DEAL_KIND = {
   split:    { label: 'Breakup / spin-off', blurb: 'One company becomes several' },
   failed:   { label: 'Blocked',     blurb: 'Announced, then killed by regulators or the parties' },
   pending:  { label: 'Pending',     blurb: 'Announced, not yet closed' },
+  media:    { label: 'Media',       blurb: 'A media business bought or sold by a tracked company; excluded from all telecom totals' },
 };
 
 export { SECTORS, COMPANIES, DEALS, START_YEAR, END_YEAR };
-export { CHAPTERS, META } from './data.js';
+export { CHAPTERS, META, REGULATORY } from './data.js';
